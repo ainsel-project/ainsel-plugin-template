@@ -1,0 +1,10 @@
+# Git metadata and agent scratch space: nothing in the build needs them.
+.git
+.superpowers
+
+# Installed and built inside the image instead (stage ui).
+ui/node_modules
+
+# Build output from a local `make build` / `go build`.
+bin
+/plugin
