@@ -5,18 +5,20 @@
 # rather than assumed present, because a fresh clone ships ui/dist empty.
 FROM node:24-bookworm AS ui
 
-WORKDIR /src
-
-# Corepack resolves the pnpm version pinned in ui/package.json. The download
-# prompt is turned off so a first build never blocks waiting for a tty.
+# Corepack picks the pnpm version from the package.json in the *working
+# directory* — the repo root has none, so running from /src would make it fall
+# back to the latest pnpm and fail against ui/package.json's packageManager
+# pin (pnpm@9.15.9). Work inside the ui directory so the pin is honoured. The
+# download prompt is turned off so a first build never blocks waiting for a tty.
+WORKDIR /src/ui
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 
-# Manifests first, so dependency install is cached across source edits.
-COPY ui/package.json ui/pnpm-lock.yaml ./ui/
-RUN corepack enable && pnpm -C ui install --frozen-lockfile
+# Manifest and lockfile first, so dependency install is cached across source edits.
+COPY ui/package.json ui/pnpm-lock.yaml ./
+RUN corepack enable && pnpm install --frozen-lockfile
 
-COPY ui/ ./ui/
-RUN pnpm -C ui build
+COPY ui/ ./
+RUN pnpm build
 
 # Stage 2: build the plugin binary with the bundle embedded. CGO off and a static
 # binary so it can run on the distroless base.
