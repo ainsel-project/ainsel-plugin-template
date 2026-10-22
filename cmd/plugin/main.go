@@ -53,6 +53,13 @@ func run() error {
 		return fmt.Errorf("embedded manifest is invalid: %w", err)
 	}
 
+	// The manifest is what the hub proxies by and the mounts are what this
+	// binary serves; if a rename moved one and not the other, the plugin would
+	// start Ready and answer nothing. Refuse to start instead.
+	if err := server.CheckManifestRoutes(m); err != nil {
+		return fmt.Errorf("manifest paths do not match the routes the server mounts: %w", err)
+	}
+
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "8080"

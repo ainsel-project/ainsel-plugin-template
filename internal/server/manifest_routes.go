@@ -1,0 +1,78 @@
+package server
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/ainsel-project/ainsel-plugin-template/internal/manifest"
+)
+
+// The three paths New mounts, written down a second time for the startup
+// cross-check below. ServeMux patterns are read as literals, so they stay
+// literal in New; these are the values a manifest has to agree with, and
+// TestServerRoutes walks the same paths against the real mux.
+const (
+	// apiBasePath is the prefix the API routes live under (GET /api/hello).
+	apiBasePath = "/api"
+
+	// mcpPath is where the MCP endpoint is mounted (any method).
+	mcpPath = "/mcp"
+
+	// uiPrefix is the prefix the UI bundle is served under (GET /ui/), so the
+	// prefix a manifest's ui.entry has to sit under.
+	uiPrefix = "/ui/"
+)
+
+// CheckManifestRoutes reports whether a parsed manifest declares the paths New
+// actually serves. Call it at startup, before the server starts.
+//
+// The hub proxies a plugin by what its manifest says, not by what its binary
+// serves. Rename api.basePath, or mcp.path, or move ui.entry out from under
+// /ui/ without moving the matching route, and the plugin still starts, still
+// goes Ready and still answers on the old path — which nothing asks for any
+// more. That is a dead API behind a healthy-looking pod; this check turns it
+// into a startup error that names both sides of the mismatch.
+//
+// A plugin that genuinely wants a different path changes both sides: the
+// manifest and the patterns in New. All problems are joined into one error, so
+// a copier who renamed three paths fixes them in one edit instead of one per
+// restart.
+func CheckManifestRoutes(m *manifest.Manifest) error {
+	var errs []error
+
+	switch {
+	case m.API == nil:
+		errs = append(errs, fmt.Errorf(
+			"manifest declares no api.basePath, but the server serves its API under %q: declare api.basePath %q in ainsel-plugin.json, or remove the API routes from internal/server/server.go",
+			apiBasePath, apiBasePath))
+	case m.API.BasePath != apiBasePath:
+		errs = append(errs, fmt.Errorf(
+			"manifest api.basePath is %q, but the server serves its API under %q: set api.basePath to %q in ainsel-plugin.json, or move the API routes in internal/server/server.go",
+			m.API.BasePath, apiBasePath, apiBasePath))
+	}
+
+	switch {
+	case m.MCP == nil:
+		errs = append(errs, fmt.Errorf(
+			"manifest declares no mcp.path, but the server mounts the MCP endpoint at %q: declare mcp.path %q in ainsel-plugin.json, or stop mounting it in internal/server/server.go and cmd/plugin/main.go",
+			mcpPath, mcpPath))
+	case m.MCP.Path != mcpPath:
+		errs = append(errs, fmt.Errorf(
+			"manifest mcp.path is %q, but the server mounts the MCP endpoint at %q: set mcp.path to %q in ainsel-plugin.json, or move the mount in internal/server/server.go",
+			m.MCP.Path, mcpPath, mcpPath))
+	}
+
+	switch {
+	case m.UI == nil:
+		errs = append(errs, fmt.Errorf(
+			"manifest declares no ui.entry, but the server serves the embedded UI bundle under %q: declare ui.entry \"/ui/index.js\" in ainsel-plugin.json, or serve no bundle at all",
+			uiPrefix))
+	case !strings.HasPrefix(m.UI.Entry, uiPrefix):
+		errs = append(errs, fmt.Errorf(
+			"manifest ui.entry is %q, but the server serves the UI bundle under %q: set ui.entry to a path under %q (e.g. \"/ui/index.js\"), or move the mount in internal/server/server.go",
+			m.UI.Entry, uiPrefix, uiPrefix))
+	}
+
+	return errors.Join(errs...)
+}
