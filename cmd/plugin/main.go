@@ -24,6 +24,20 @@ import (
 // the pod past the point Kubernetes wants it gone.
 const shutdownTimeout = 10 * time.Second
 
+// Request timeouts for the server. Without them a connection that opens and
+// never finishes its request (Slowloris) holds a goroutine and a fd forever,
+// and a plugin has no other client than the hub to negotiate that with.
+//
+// WriteTimeout is the ceiling on one response, an open SSE stream included, so
+// a plugin whose tool call streams for longer raises it (or moves the long
+// stream to its own handler) rather than losing the call at 30s.
+const (
+	readHeaderTimeout = 5 * time.Second
+	readTimeout       = 15 * time.Second
+	writeTimeout      = 30 * time.Second
+	idleTimeout       = 60 * time.Second
+)
+
 func main() {
 	if err := run(); err != nil {
 		log.Fatalf("plugin: %v", err)
@@ -45,7 +59,11 @@ func run() error {
 	}
 
 	srv := &http.Server{
-		Addr: ":" + port,
+		Addr:              ":" + port,
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       idleTimeout,
 		Handler: server.New(server.Config{
 			ManifestJSON: plugintemplate.ManifestJSON,
 			UI:           plugintemplate.UI(),
