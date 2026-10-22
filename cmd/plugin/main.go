@@ -16,6 +16,7 @@ import (
 
 	plugintemplate "github.com/ainsel-project/ainsel-plugin-template"
 	"github.com/ainsel-project/ainsel-plugin-template/internal/manifest"
+	"github.com/ainsel-project/ainsel-plugin-template/internal/mcp"
 	"github.com/ainsel-project/ainsel-plugin-template/internal/server"
 )
 
@@ -48,6 +49,7 @@ func run() error {
 		Handler: server.New(server.Config{
 			ManifestJSON: plugintemplate.ManifestJSON,
 			UI:           plugintemplate.UI(),
+			MCP:          mcp.NewHandler(m.Version),
 			Version:      m.Version,
 		}),
 	}
