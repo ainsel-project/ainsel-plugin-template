@@ -78,26 +78,34 @@ jobs:
       # The chart is named after the plugin, so its name is read from Chart.yaml
       # instead of being hardcoded here: a template user renames the chart and
       # nothing else has to change.
+      # The version comes from the tag, and git refnames may contain $, backticks
+      # and quotes — so it crosses into the script as an env var and is never
+      # interpolated into it, where a crafted tag would execute in the runner.
       - name: Package the chart
         id: chart
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
-          version="${{ steps.version.outputs.version }}"
+          [ -n "$VERSION" ] || { echo '::error::empty version from the tag' >&2; exit 1; }
           name="$(awk '/^name: /{print $2; exit}' chart/Chart.yaml)"
           [ -n "$name" ] || { echo '::error::chart/Chart.yaml has no name' >&2; exit 1; }
-          helm package chart --version "$version" --app-version "$version" --destination dist
+          helm package chart --version "$VERSION" --app-version "$VERSION" --destination dist
           tgz="$(find dist -maxdepth 1 -name '*.tgz' -print -quit)"
           [ -n "$tgz" ] || { echo '::error::helm package produced no tarball' >&2; exit 1; }
           echo "name=$name" >> "$GITHUB_OUTPUT"
           echo "tgz=$tgz" >> "$GITHUB_OUTPUT"
           echo "packaged: $tgz"
 
+      # The tarball name carries the tag-derived version, so it is env-passed too.
       - name: Push the chart to GHCR
+        env:
+          TGZ: ${{ steps.chart.outputs.tgz }}
         run: |
           set -euo pipefail
           printf '%s' "${GITHUB_TOKEN}" | helm registry login ghcr.io \
             --username "${GITHUB_ACTOR}" --password-stdin
-          helm push "${{ steps.chart.outputs.tgz }}" "$CHART_OCI"
+          helm push "$TGZ" "$CHART_OCI"
 
       - name: Record the release
         env:
