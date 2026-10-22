@@ -5,18 +5,33 @@ patterns live in `internal/server/server.go`:
 
 | Route | Methods | Serves |
 |---|---|---|
-| `/ainsel-plugin.json` | GET | The embedded manifest, byte for byte, `application/json` — the hub compares and stores this body, so it is never re-encoded. |
-| `/healthz` | GET | `ok` — the liveness and readiness probe target. |
-| `/ui/*` | GET | The embedded UI bundle. Directories are 404, never listed. |
-| `/api/hello` | GET | `{ "message": …, "version": … }` — see below. |
-| `/mcp` | GET, POST, DELETE | The MCP endpoint (any method — the streamable-HTTP transport uses all three on one path). |
+| `/ainsel-plugin.json` | GET (HEAD too) | The embedded manifest, byte for byte, `application/json` — the hub compares and stores this body, so it is never re-encoded. |
+| `/healthz` | GET (HEAD too) | `ok` — the liveness and readiness probe target. |
+| `/ui/*` | GET (HEAD too) | The embedded UI bundle. Directories are 404, never listed. |
+| `/api/hello` | GET (HEAD too) | `{ "message": …, "version": … }` — see below. |
+| `/mcp` | any method | The MCP endpoint: mounted without a method pattern, because the streamable-HTTP transport uses GET, POST and DELETE on this one path. |
 
 Anything else is a 404: a plugin owns its namespace and has nothing to fall
 back on. Requests whose path contains a `..` segment are rejected before
 routing, so path tricks cannot reach a different route.
 
+### 404 and 405 mean different things
+
+- **404** — no route is mounted at that path.
+- **405** (with an `Allow` header) — the path is mounted, the method is not.
+  `POST /api/hello` gets this; `POST /nope` gets a 404.
+
+`HEAD` is not a third case: Go's `http.ServeMux` routes a `HEAD` request to the
+`GET` pattern, so every GET-only route above answers `HEAD` with 200 and an
+empty body. `/mcp` is the opposite: no method pattern means every method reaches
+the MCP handler, which then decides what to answer.
+
 The mount prefix comes from the manifest: `api.basePath` (`/api`) is where the
-hub mounts the API at `/plugins/<id>/api`.
+hub mounts the API at `/plugins/<id>/api`. Because the hub routes by the
+manifest and not by the binary, the two have to agree: `server.CheckManifestRoutes`
+compares the parsed manifest with the paths above at startup and the process
+refuses to start if they disagree, rather than running Ready with an API nobody
+proxies to ([structure.md](structure.md)).
 
 ## GET /api/hello
 
@@ -24,8 +39,10 @@ The one example route, mirroring the MCP tool:
 
 - `?agent=<name>` → `{"message":"Hello, <name>!","version":"0.1.0"}`
 - no `agent` → `{"message":"Hello from hello-world!","version":"..."}`
-- any method other than GET → 405 (the route pattern `"GET /api/hello"` is
-  what enforces it; the handler itself is method-agnostic)
+- `HEAD` → the same route answers, 200 with no body (ServeMux routes `HEAD` to
+  the `GET` pattern)
+- any other method → 405 with `Allow: GET, HEAD` (the route pattern
+  `"GET /api/hello"` is what enforces it; the handler itself is method-agnostic)
 
 The `version` is the manifest's version, taken from the parsed manifest at
 startup, so the manifest, this route and the MCP endpoint can never disagree.

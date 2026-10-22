@@ -9,6 +9,9 @@ run, in the order it pays off.
       (the hub shows it; `GET /api/hello` and the MCP endpoint report it).
 - [ ] The plugin id agrees everywhere: manifest `id` = `_helpers.tpl`
       `pluginId` = `Chart.yaml` `name`, and matches `^[a-z][a-z0-9-]{1,30}$`.
+- [ ] The two copies of the display name match: manifest `displayName` =
+      `chart/templates/plugin.yaml` `displayName` (the `Plugin` CR is what the
+      console lists before the plugin has been reached).
 - [ ] `image.repository` in `chart/values.yaml`, `IMAGE` in the `Makefile` and
       in `.github/workflows/release.yml`, and the CI tag in
       `.github/workflows/ci.yml` all name the same image.
@@ -23,7 +26,7 @@ run, in the order it pays off.
 - [ ] `make chart-lint` — render tests pass (no digest must fail; with a
       digest, names and image must pin).
 - [ ] `make build && ./bin/plugin` starts and serves — startup manifest
-      validation is your first gate; then:
+      validation and the manifest/mount route check are your first gate; then:
       `curl -s localhost:8080/ainsel-plugin.json | jq .id` and
       `curl -s "localhost:8080/api/hello?agent=builder"`.
 - [ ] `make image` — the three-stage Docker build succeeds from a clean

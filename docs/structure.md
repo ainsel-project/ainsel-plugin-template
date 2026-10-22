@@ -11,17 +11,24 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
 │                             embedded in the binary
 ├── assets.go                 package plugintemplate: go:embed of ainsel-plugin.json
 │                             and of ui/dist (exposed as ManifestJSON / UI())
-├── cmd/plugin/main.go        startup: parse+validate the embedded manifest, read
-│                             $PORT (8080 default), serve, shut down gracefully
+├── cmd/plugin/main.go        startup: parse+validate the embedded manifest, check
+│                             its paths against the mounts, read $PORT (8080
+│                             default), serve with request timeouts, shut down
+│                             gracefully
 ├── internal/
 │   ├── server/server.go      the one mux: GET /ainsel-plugin.json (body as-is),
 │   │                         GET /healthz, GET /ui/* (no directory listing),
 │   │                         GET /api/hello, /mcp (any method); rejects paths
-│   │                         containing "..", 404s everything else
+│   │                         containing "..", 404s everything else, 405s a wrong
+│   │                         method on a mounted path
+│   ├── server/manifest_routes.go
+│   │                         CheckManifestRoutes: the manifest's api.basePath,
+│   │                         mcp.path and ui.entry must be the paths above
 │   ├── api/hello.go          GET /api/hello — {message, version}; ?agent=<name>
 │   │                         → "Hello, <name>!"; hello_test.go covers it
-│   ├── mcp/server.go         the MCP endpoint: mcp-go server named after the
-│   │                         plugin id, tool `hello`, streamable HTTP, stateless
+│   ├── mcp/server.go         the MCP endpoint: mcp-go server named by the
+│   │                         pluginName const, tool `hello` (annotated read-only),
+│   │                         streamable HTTP, stateless
 │   └── manifest/manifest.go  the AInsel manifest schema, parser and vocabularies
 │                             (vendored from AInsel shared/api/plugin — issue #7);
 │                             manifest_test.go pins the shipped manifest
@@ -68,8 +75,11 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
 - **The manifest is the source of truth.** It is embedded (`assets.go`) and
   served byte-for-byte, so the binary can never answer with a manifest that
   differs from the repo's. `cmd/plugin/main.go` parses it again at startup and
-  refuses to start if it is invalid — and takes its version from it, so the
-  manifest, `GET /api/hello` and the MCP endpoint always report the same one.
+  refuses to start if it is invalid — or if the paths it declares are not the
+  paths `internal/server` mounts (`CheckManifestRoutes`: the hub routes by the
+  manifest, so a rename on one side only means a plugin that is Ready and
+  unreachable) — and takes its version from it, so the manifest,
+  `GET /api/hello` and the MCP endpoint always report the same one.
 - **Handlers are plain `http.Handler`s.** Nothing under `internal/api` knows
   the hub exists; the same code runs standalone and behind the hub proxy.
 - **The vendored manifest package** is here only because AInsel is not

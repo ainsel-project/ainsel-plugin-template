@@ -63,6 +63,11 @@ It needs no configuration and works unchanged behind the proxy — but it hardco
 the plugin id, so rename it when you copy the template
 ([getting-started.md](getting-started.md)).
 
+It is also why the page cannot be opened on its own: `make run` serves the bundle
+at `/ui/index.js` but has nothing at `/plugins/<id>/api/…`, so standalone the
+fetch fails and the page renders its error state. Check the JSON endpoints
+standalone; look at the page inside the console.
+
 ## Slot props
 
 Each v1 slot renders your component with a fixed set of context props (from

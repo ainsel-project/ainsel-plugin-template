@@ -8,14 +8,19 @@ is one endpoint of its own.
 
 `internal/mcp/server.go` builds it with [mcp-go](https://github.com/mark3labs/mcp-go):
 
-- **Streamable HTTP**, mounted at the manifest's `mcp.path` (`/mcp`) for any
-  method — the transport uses GET, POST and DELETE on that single path.
+- **Streamable HTTP**, mounted at `/mcp` for any method — the transport uses
+  GET, POST and DELETE on that single path. The manifest's `mcp.path` says the
+  same thing to the hub, and `server.CheckManifestRoutes` refuses to start the
+  process if the two ever disagree ([backend.md](backend.md)).
 - **Stateless** (`WithStateLess(true)`): no session between requests, so any
   replica answers any request. That is what a plugin behind a Service/load
   balancer needs — no sticky sessions.
-- **Identity = plugin id + manifest version**: `NewMCPServer("hello-world",
-  version)`, taken from the parsed manifest, so a client sees the same name and
-  version here as in the manifest and the API.
+- **Identity = plugin id + manifest version**: `NewMCPServer(pluginName,
+  version)`. The *name* is the `pluginName` constant in
+  `internal/mcp/server.go`, not a value read from the manifest — renaming your
+  plugin means editing that constant (it is in the getting-started rename
+  table). Only the *version* comes from the parsed manifest, so a client sees
+  the same version here as in the manifest and the API.
 
 ## Naming: AInsel prefixes your tools
 
@@ -43,6 +48,15 @@ a call. `internal/mcp/server_test.go` pins it.
 
 Same wording as `GET /api/hello`, so the two routes cannot read as two
 different plugins.
+
+### What the tool says about itself
+
+`hello` carries `readOnlyHint: true`, `destructiveHint: false`,
+`idempotentHint: true`, `openWorldHint: false`. Say them, do not leave them out:
+a client deciding whether to ask before calling treats an absent hint as the
+worst case, and the defaults for an unannotated tool are `readOnlyHint: false`
+and `destructiveHint: true` — so a plugin that only ever reads would still be
+presented as destructive. `internal/mcp/server_test.go` pins all four.
 
 ## How AInsel uses it
 

@@ -1,6 +1,7 @@
 // Package mcp is the plugin's MCP endpoint: the tools the plugin offers to the
-// agents that call it, over the MCP streamable-HTTP transport. It is mounted at
-// /mcp by internal/server and answers GET, POST and DELETE on that one path.
+// agents that call it, over the MCP streamable-HTTP transport. internal/server
+// mounts it at /mcp without a method pattern, so the transport's GET, POST and
+// DELETE requests on that one path all reach it.
 package mcp
 
 import (
@@ -11,8 +12,10 @@ import (
 	mcpserver "github.com/mark3labs/mcp-go/server"
 )
 
-// pluginName is the MCP server identity, the plugin id from the manifest rather
-// than a name of its own, so a client sees the same thing here and there.
+// pluginName is the MCP server identity: the plugin id, spelled here rather than
+// read from the manifest (only the version comes from there). It has to equal the
+// manifest's id, which is also the prefix AInsel puts on tool names — rename the
+// plugin, rename this.
 const pluginName = "hello-world"
 
 // NewHandler builds the MCP endpoint: the plugin's one tool over the

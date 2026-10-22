@@ -14,13 +14,15 @@ tool names).
 
 | What | Where |
 |---|---|
-| Plugin id | `ainsel-plugin.json` → `id` (and rewrite `displayName`, `description`) |
+| Plugin id | `ainsel-plugin.json` → `id` (and rewrite `description`) |
+| Display name — two words with a space, so neither id grep below finds it | `ainsel-plugin.json` → `displayName`, and the string that has to match it: `chart/templates/plugin.yaml` → `displayName: Hello World` (the console lists the plugin from the `Plugin` CR before it has been reached, so a missed rename ships the template's name) |
 | Plugin id in the chart, incl. the `Plugin` CR's `metadata.name` | `chart/templates/_helpers.tpl`: the value of `hello-world.pluginId` and the five `hello-world.*` define names, plus the `include "hello-world.*"` calls in `deployment.yaml`, `service.yaml`, `networkpolicy.yaml`, `plugin.yaml` |
-| Chart name | `chart/Chart.yaml` → `name` |
+| Chart name | `chart/Chart.yaml` → `name` and `description` |
+| Chart comment naming the plugin | `chart/values.yaml` → the header line (`Default values for the hello-world plugin chart`) |
 | Chart render-test expectations | `chart/tests/render_test.sh` |
 | Go module path | `go.mod` → `module`, and the import paths in `assets.go`, `cmd/plugin/main.go` and every file under `internal/` |
 | MCP server identity | `internal/mcp/server.go` → the `pluginName` constant |
-| UI API base path | `ui/src/api.ts` → `/plugins/hello-world/api/hello`, and the paths asserted in `ui/src/useHello.test.tsx` and `ui/src/HelloAgentPanel.test.tsx` |
+| UI API base path | `ui/src/api.ts` → `/plugins/hello-world/api/hello`, the same path in the `ui/src/useHello.ts` comment, and the paths asserted in `ui/src/useHello.test.tsx` and `ui/src/HelloAgentPanel.test.tsx` |
 | UI package name | `ui/package.json` → `name` |
 | Greeting text and its test expectations | `internal/api/hello.go(_test.go)`, `internal/mcp/server.go(_test.go)`, `internal/server/server_test.go`, `internal/manifest/manifest_test.go`, `ui/src/HelloPage.tsx`, `ui/src/HelloAgentPanel.tsx(.test.tsx)` |
 | README (rewrite it for your plugin) | `README.md` |
@@ -33,14 +35,20 @@ grep -rn hello-world \
   --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=.superpowers .
 grep -rn ainsel-plugin-template \
   --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=.superpowers .
+grep -rn "Hello World" \
+  --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=.superpowers .
 ```
 
+The third one is not decoration: `displayName` is two words with a space, so it
+matches neither id pattern, and `chart/templates/plugin.yaml` carries a copy of
+it that no other grep reaches.
+
 Rebuild first (`make ui && make build`, or delete `ui/dist/index.js` and
-`bin/`), so no stale build artifact carries the old strings. Then both greps
-must come back empty everywhere outside `docs/`. Inside `docs/` the hits that
-remain are files talking *about* the template: the design and plan records are
-historical (leave them), and the author docs you are reading you will rewrite
-as you adapt the template to your plugin.
+`bin/`), so no stale build artifact carries the old strings. Then all three
+greps must come back empty everywhere outside `docs/`. Inside `docs/` the hits
+that remain are files talking *about* the template: the design and plan records
+are historical (leave them), and the author docs you are reading you will
+rewrite as you adapt the template to your plugin.
 
 ## 2. Run it standalone
 
@@ -60,6 +68,12 @@ curl -s localhost:8080/healthz                     # ok
 curl -s "localhost:8080/api/hello?agent=builder"   # {"message":"Hello, builder!","version":"0.1.0"}
 curl -sI localhost:8080/ui/index.js                # the built ES module
 ```
+
+What you check here is the JSON, not the page: the page renders only inside the
+AInsel console, which loads the bundle through the hub proxy and puts the API at
+`/plugins/<id>/api/…`. Run on its own, the plugin has nothing at that prefix, the
+page's fetch fails and it shows its error state — expected, not a broken bundle
+([ui.md](ui.md)).
 
 The MCP endpoint speaks streamable HTTP on `/mcp`;
 `internal/mcp/server_test.go` shows full request/response examples.
@@ -85,9 +99,12 @@ default), which is the install action itself — AInsel never deploys plugin
 workloads.
 
 A plugin starts disabled until its declared permissions are approved. Either
-grant them at install time:
+grant them at install time — the command above with one more `--set`:
 
 ```bash
+helm install <plugin-id> ./chart -n ainsel \
+  --set image.repository=<registry>/<your-image> \
+  --set image.digest="$digest" \
   --set plugin.approvedPermissions[0]=invocations:read
 ```
 
