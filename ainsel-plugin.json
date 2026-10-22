@@ -1,0 +1,15 @@
+{
+  "id": "hello-world",
+  "displayName": "Hello World",
+  "version": "0.1.0",
+  "description": "Example plugin: one page, one slot, one API route, one MCP tool.",
+  "pluginApi": "1.0",
+  "ui": {
+    "entry": "/ui/index.js",
+    "pages": [{ "path": "/", "label": "Hello", "section": "Plugins", "icon": "hand" }],
+    "slots": { "agent.panel": "HelloAgentPanel" }
+  },
+  "api": { "basePath": "/api" },
+  "mcp": { "path": "/mcp" },
+  "permissions": ["invocations:read"]
+}
