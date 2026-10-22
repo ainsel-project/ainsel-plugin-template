@@ -26,13 +26,14 @@ spec:
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
-              containerPort: 8080
+              containerPort: {{ .Values.service.port }}
               protocol: TCP
           env:
-            # The binary listens on $PORT, 8080 by default; set explicitly so
-            # the container port, the Service and the binary cannot drift apart.
+            # The binary listens on $PORT. It is rendered from the same value the
+            # container port, the Service and the NetworkPolicy use, so the port
+            # the hub reaches and the port the binary binds cannot drift apart.
             - name: PORT
-              value: "8080"
+              value: "{{ .Values.service.port }}"
           livenessProbe:
             httpGet:
               path: /healthz
@@ -45,6 +46,12 @@ spec:
             {{- toYaml .Values.resources | nindent 12 }}
           securityContext:
             readOnlyRootFilesystem: true
+            # The pod runs as a fixed non-root uid with no capabilities; these
+            # close the two remaining ways a container process gets privileges
+            # back: setuid/escalation and a kernel profile the runtime allows.
+            allowPrivilegeEscalation: false
+            seccompProfile:
+              type: RuntimeDefault
             capabilities:
               drop:
                 - ALL

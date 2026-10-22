@@ -5,8 +5,8 @@
 # to render at all without image.digest, because AInsel's Plugin resource pins
 # the image by digest and a rendering with an empty digest would install a
 # plugin that resolves to no image (or to a mutable tag). These tests pin that,
-# the objects the chart is made of, and the names that have to agree across
-# them.
+# the objects the chart is made of, the names that have to agree across them,
+# and the rule that .Values.service.port is the only place a port comes from.
 #
 # Usage: bash chart/tests/render_test.sh
 set -euo pipefail
@@ -58,8 +58,12 @@ for want in \
   'path: /healthz' \
   'runAsNonRoot: true' \
   'readOnlyRootFilesystem: true' \
+  'allowPrivilegeEscalation: false' \
+  'seccompProfile:' \
+  'type: RuntimeDefault' \
   '- ALL' \
   'name: http' \
+  'containerPort: 8080' \
   'value: "8080"'; do
   grep -qF -- "$want" <<<"$out" || fail "render output is missing '${want}'"
   pass "render output contains '${want}'"
@@ -122,7 +126,37 @@ grep -qE -- "port: ${service_port}" <<<"$np" ||
   fail "NetworkPolicy does not restrict ingress to the service port"
 pass "NetworkPolicy restricts ingress to the service port ${service_port}"
 
-# --- (c) the chart lints -----------------------------------------------------
+# --- (c) service.port is the only place the port comes from ------------------
+#
+# The container port, the $PORT the binary reads, the Service and the
+# NetworkPolicy must all follow .Values.service.port. A chart that hardcoded the
+# container port while the Service and the NetworkPolicy moved would send DNAT'd
+# traffic to a port nothing listens on: the plugin would serve nothing while
+# every object rendered happily. That makes it a test, not a comment.
+
+moved="$(render --set service.port=9090 --show-only templates/deployment.yaml || true)"
+grep -qF 'containerPort: 9090' <<<"$moved" ||
+  fail "service.port=9090 does not move containerPort: $moved"
+pass "service.port=9090 moves containerPort to 9090"
+grep -qF 'value: "9090"' <<<"$moved" ||
+  fail "service.port=9090 does not move the PORT env: $moved"
+pass "service.port=9090 moves the PORT env to \"9090\""
+if grep -qF '8080' <<<"$moved"; then
+  fail "service.port=9090 still leaves a hardcoded 8080 in the Deployment: $moved"
+fi
+pass "service.port=9090 leaves no hardcoded 8080 in the Deployment"
+
+svc_moved="$(render --set service.port=9090 --show-only templates/service.yaml || true)"
+grep -qE -- '^[[:space:]]+port: 9090$' <<<"$svc_moved" ||
+  fail "service.port=9090 does not move the Service port: $svc_moved"
+pass "service.port=9090 moves the Service port to 9090"
+
+np_moved="$(render --set service.port=9090 --show-only templates/networkpolicy.yaml || true)"
+grep -qE -- '^[[:space:]]+port: 9090$' <<<"$np_moved" ||
+  fail "service.port=9090 does not move the NetworkPolicy port: $np_moved"
+pass "service.port=9090 moves the NetworkPolicy port to 9090"
+
+# --- (d) the chart lints -----------------------------------------------------
 
 if ! lint_out="$(helm lint "$CHART_DIR" --set "image.digest=${DIGEST}" 2>&1)"; then
   fail "helm lint failed: ${lint_out}"

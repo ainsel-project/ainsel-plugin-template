@@ -8,6 +8,9 @@ image:
   digest: ""
 
 service:
+  # The only port number in the chart: the container port, the $PORT the binary
+  # reads, the Service port and the NetworkPolicy's allowed port all render from
+  # here (pinned by chart/tests/render_test.sh).
   port: 8080
 
 plugin:

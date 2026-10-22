@@ -41,10 +41,12 @@ tag could be repointed after signing. So deployments always name
 
 ## What the chart renders
 
-- **Deployment** — image `{{ repository }}@{{ digest }}`, `PORT=8080` set
-  explicitly so container port, Service and binary cannot drift apart;
-  liveness and readiness probe `/healthz`; `runAsNonRoot`,
-  `readOnlyRootFilesystem: true`, all capabilities dropped — the distroless
+- **Deployment** — image `{{ repository }}@{{ digest }}`, `PORT` and the
+  container port both rendered from `.Values.service.port` — the same value the
+  Service and the NetworkPolicy use, so nothing drifts when the port is
+  overridden; liveness and readiness probe `/healthz`; `runAsNonRoot`,
+  `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`,
+  `seccompProfile: RuntimeDefault`, all capabilities dropped — the distroless
   image writes nothing, so it runs strict. One replica; raise it per install.
 - **Service** — the port the `Plugin` resource names in `spec.service`.
 - **NetworkPolicy** — ingress only from pods matching `networkPolicy.hubPodSelector`,
