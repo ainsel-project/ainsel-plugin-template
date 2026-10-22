@@ -30,6 +30,15 @@ func NewHandler(version string) http.Handler {
 		// says it: a reader copying a call needs hello-world_hello, not hello.
 		mcp.WithDescription("Greet the caller, or the agent named by name. AInsel exposes this tool as hello-world_hello."),
 		mcp.WithString("name", mcp.Description("Agent to greet. Omit it to be greeted by the plugin itself.")),
+		// The hints are stated rather than left to the defaults, which read as
+		// destructive: a client deciding whether to ask before calling treats an
+		// absent hint as the worst case. `hello` reads nothing it does not
+		// compute and writes nothing at all, and the same arguments always give
+		// the same greeting.
+		mcp.WithReadOnlyHintAnnotation(true),
+		mcp.WithDestructiveHintAnnotation(false),
+		mcp.WithIdempotentHintAnnotation(true),
+		mcp.WithOpenWorldHintAnnotation(false),
 	), hello)
 
 	return mcpserver.NewStreamableHTTPServer(s, mcpserver.WithStateLess(true))

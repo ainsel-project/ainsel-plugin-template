@@ -194,6 +194,12 @@ func TestHelloTool(t *testing.T) {
 				Name        string         `json:"name"`
 				Description string         `json:"description"`
 				InputSchema map[string]any `json:"inputSchema"`
+				Annotations *struct {
+					ReadOnlyHint    *bool `json:"readOnlyHint"`
+					DestructiveHint *bool `json:"destructiveHint"`
+					IdempotentHint  *bool `json:"idempotentHint"`
+					OpenWorldHint   *bool `json:"openWorldHint"`
+				} `json:"annotations"`
 			} `json:"tools"`
 		}
 		callResult(t, url, 2, "tools/list", map[string]any{}, &listed)
@@ -204,6 +210,31 @@ func TestHelloTool(t *testing.T) {
 		tool := listed.Tools[0]
 		if tool.Name != "hello" {
 			t.Errorf("tool name = %q, want %q", tool.Name, "hello")
+		}
+		// A client has to decide whether a call needs a confirmation before it
+		// makes one, and an absent annotation means "assume the worst", so the
+		// hints are stated rather than left to the default. `hello` only ever
+		// reads: it returns a greeting and touches nothing.
+		if tool.Annotations == nil {
+			t.Fatal("tool carries no annotations, so a client must treat it as destructive")
+		}
+		for _, want := range []struct {
+			name string
+			got  *bool
+			want bool
+		}{
+			{"readOnlyHint", tool.Annotations.ReadOnlyHint, true},
+			{"destructiveHint", tool.Annotations.DestructiveHint, false},
+			{"idempotentHint", tool.Annotations.IdempotentHint, true},
+			{"openWorldHint", tool.Annotations.OpenWorldHint, false},
+		} {
+			if want.got == nil {
+				t.Errorf("annotations.%s is absent, want %v", want.name, want.want)
+				continue
+			}
+			if *want.got != want.want {
+				t.Errorf("annotations.%s = %v, want %v", want.name, *want.got, want.want)
+			}
 		}
 		// AInsel prefixes tool names with the plugin id, and the console shows
 		// this description, so it has to name the qualified form the caller
