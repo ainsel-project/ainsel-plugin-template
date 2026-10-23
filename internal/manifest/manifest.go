@@ -1,6 +1,6 @@
 // Vendored from github.com/ainsel-project/ainsel shared/api/plugin/manifest.go
-// (branch docs/plugin-system-design, commit 23f4f37). Replace with the AInsel
-// module once it is published — see issue #7.
+// (branch feat/plugin-system, commit 269400d). Replace with the AInsel module
+// once it is published — see issue #7.
 
 // Package plugin parses and validates the AInsel plugin manifest — the
 // well-known document (`GET /ainsel-plugin.json`) a plugin image serves to
@@ -33,7 +33,11 @@ import (
 // HostAPIVersion is the plugin API version this build of AInsel implements.
 // It is the host side of Compatible: a manifest targeting a newer minor than
 // this is incompatible.
-const HostAPIVersion = "1.0"
+const HostAPIVersion = "1.1"
+
+// PageVisibilityAdmin is the visibility value for pages that should only be
+// accessible to administrators.
+const PageVisibilityAdmin = "admin"
 
 // ManifestPath is the path a plugin serves its manifest at, relative to the
 // root of its in-cluster Service.
@@ -45,17 +49,25 @@ const MaxManifestBytes = 256 << 10
 
 // Permissions is the closed v1 vocabulary of AInsel permissions a manifest may
 // declare. Anything else is rejected, so a plugin cannot silently widen what it
-// asks for by inventing a name.
+// asks for by inventing a name. Entries are grouped by resource, read before
+// write within each resource.
 var Permissions = []string{
-	"agent-images:read",
 	"agents:read",
 	"agents:write",
+	"agent-images:read",
+	"agent-images:write",
+	"connectors:read",
+	"connectors:write",
 	"invocations:read",
+	"mcp-servers:read",
+	"mcp-servers:write",
 	"observability:read",
 	"personas:read",
 	"personas:write",
 	"skills:read",
 	"skills:write",
+	"triggers:read",
+	"triggers:write",
 }
 
 // Slots is the closed v1 vocabulary of console extension points a manifest may
@@ -68,8 +80,15 @@ var Slots = []string{
 }
 
 // idPattern is the plugin id shape: a lowercase slug that is safe to use as a
-// URL segment and as a tool-name prefix.
-var idPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{1,30}$`)
+// URL segment and as a tool-name prefix. It must end alphanumeric — the id is
+// also the Plugin object's name, and a Kubernetes name may not end in '-'
+// (the hub's install validation uses the same pattern).
+var idPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,29}[a-z0-9]$`)
+
+// componentNamePattern matches a valid JavaScript export name: must start with
+// a letter, underscore, or dollar sign, and continue with alphanumerics,
+// underscores, or dollar signs.
+var componentNamePattern = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
 
 // Manifest is a parsed plugin manifest. Only identity fields and pluginApi are
 // required; the ui, api and mcp specs are each optional and nil when absent.
@@ -116,6 +135,14 @@ type Page struct {
 
 	// Icon names an icon from the console's icon set.
 	Icon string `json:"icon,omitempty"`
+
+	// Component is the exported name of the component that renders this page.
+	// If empty, the module's default export is used.
+	Component string `json:"component,omitempty"`
+
+	// Visibility controls who can access this page. Empty string means public;
+	// "admin" means administrators only.
+	Visibility string `json:"visibility,omitempty"`
 }
 
 // APISpec marks that a plugin exposes a backend API, reachable only through
@@ -205,6 +232,16 @@ func (m *Manifest) Validate() error {
 				errs = append(errs, fmt.Errorf("plugin: duplicate page path %q: page paths must be unique", page.Path))
 			}
 			seen[page.Path] = true
+
+			// Validate component name if provided
+			if page.Component != "" && !componentNamePattern.MatchString(page.Component) {
+				errs = append(errs, fmt.Errorf("plugin: invalid ui.pages[%d].component %q: must match %s", i, page.Component, componentNamePattern))
+			}
+
+			// Validate visibility value
+			if page.Visibility != "" && page.Visibility != PageVisibilityAdmin {
+				errs = append(errs, fmt.Errorf("plugin: invalid ui.pages[%d].visibility %q: must be empty or %q", i, page.Visibility, PageVisibilityAdmin))
+			}
 		}
 
 		// Slots is a map, so iterate its keys in sorted order: Validate's
@@ -313,7 +350,9 @@ func parseVersionPart(s string) (int, error) {
 // and are later joined onto a mount prefix or used as a route, so they must be
 // absolute-within-the-plugin and must not escape via "..". A nil spec is not
 // passed here at all: an empty path is only rejected once its parent spec is
-// present.
+// present. Allowed characters are A-Z a-z 0-9 . _ ~ - /. Rejected: % (any
+// encoding), \, .. or . segments, empty segments (//), ? or # in path. A
+// single trailing / is allowed for basePath.
 func validatePath(field, path string) error {
 	if path == "" {
 		return fmt.Errorf("plugin: %s is required", field)
@@ -321,10 +360,62 @@ func validatePath(field, path string) error {
 	if !strings.HasPrefix(path, "/") {
 		return fmt.Errorf("plugin: invalid %s %q: must start with %q", field, path, "/")
 	}
-	for _, seg := range strings.Split(path, "/") {
+
+	// Reject % outright to prevent encoded traversal
+	if strings.Contains(path, "%") {
+		return fmt.Errorf("plugin: invalid %s %q: invalid character", field, path)
+	}
+
+	// Reject ? and #
+	if strings.ContainsAny(path, "?#") {
+		return fmt.Errorf("plugin: invalid %s %q: invalid character", field, path)
+	}
+
+	// Reject backslash
+	if strings.Contains(path, "\\") {
+		return fmt.Errorf("plugin: invalid %s %q: invalid character", field, path)
+	}
+
+	// Reject double slashes (empty segments)
+	if strings.Contains(path, "//") {
+		return fmt.Errorf("plugin: invalid %s %q: invalid path", field, path)
+	}
+
+	// Check characters - allowed: A-Z a-z 0-9 . _ ~ - /
+	for _, r := range path {
+		switch {
+		case r >= 'A' && r <= 'Z':
+		case r >= 'a' && r <= 'z':
+		case r >= '0' && r <= '9':
+		case r == '.' || r == '_' || r == '~' || r == '-' || r == '/':
+		default:
+			// Invalid character (space, non-ASCII, etc.)
+			return fmt.Errorf("plugin: invalid %s %q: invalid character", field, path)
+		}
+	}
+
+	// Check segments for . and .. (and empty trailing / for non-basePath)
+	// For basePath, allow a single trailing /
+	checkPath := path
+	if strings.HasSuffix(path, "/") && field == "api.basePath" {
+		checkPath = path[:len(path)-1]
+	}
+
+	segments := strings.Split(checkPath, "/")
+	for _, seg := range segments {
+		// Skip empty segments (from leading /)
+		if seg == "" {
+			continue
+		}
+		// . segment is invalid
+		if seg == "." {
+			return fmt.Errorf("plugin: invalid %s %q: must not contain %q", field, path, ".")
+		}
+		// .. segment is invalid
 		if seg == ".." {
 			return fmt.Errorf("plugin: invalid %s %q: must not contain %q", field, path, "..")
 		}
 	}
+
 	return nil
 }
