@@ -8,6 +8,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/ainsel-project/ainsel-plugin-template/internal/hub"
 	"github.com/mark3labs/mcp-go/mcp"
 	mcpserver "github.com/mark3labs/mcp-go/server"
 )
@@ -44,19 +45,40 @@ func NewHandler(version string) http.Handler {
 		mcp.WithOpenWorldHintAnnotation(false),
 	), hello)
 
-	return mcpserver.NewStreamableHTTPServer(s, mcpserver.WithStateLess(true))
+	return mcpserver.NewStreamableHTTPServer(s,
+		mcpserver.WithStateLess(true),
+		// The hub leaves the caller's context on the request it proxies, and the
+		// transport builds a tool call's context from that request — so the caller
+		// rides along to the tool and gets greeted by name. Reading the header is
+		// all this does: a value that cannot be decoded leaves the context as it
+		// came, because a caller must not lose a tool call over a header the hub
+		// wrote.
+		mcpserver.WithHTTPContextFunc(func(ctx context.Context, r *http.Request) context.Context {
+			caller, ok := hub.CallerFromRequest(r)
+			if !ok {
+				return ctx
+			}
+			return hub.WithCaller(ctx, caller)
+		}),
+	)
 }
 
 // hello answers a tools/call for `hello`: it greets the agent named by the name
-// argument, or reports where the greeting came from when no name is given — the
-// same wording GET /api/hello uses, so the two routes cannot read as two
-// different plugins.
+// argument, or the caller the hub forwarded, or reports where the greeting came from
+// when there is neither — the same wording GET /api/hello uses, so the two routes
+// cannot read as two different plugins.
 func hello(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	// GetString falls back for a missing argument; an argument present but not a
 	// string falls back too, rather than failing the call over a type. An empty
 	// string is no name either, so it is folded into the same case.
 	name := req.GetString("name", "")
 	if name == "" {
+		// With nothing named, the caller is who to greet — when there is one and
+		// they have a name. A plugin reached without going through the hub has no
+		// caller at all, and greets itself.
+		if caller, ok := hub.CallerFromContext(ctx); ok && caller.Username != "" {
+			return mcp.NewToolResultText("Hello, " + caller.Username + "!"), nil
+		}
 		return mcp.NewToolResultText("Hello from hello-world!"), nil
 	}
 	return mcp.NewToolResultText("Hello, " + name + "!"), nil

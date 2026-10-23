@@ -3,6 +3,7 @@ package mcp
 import (
 	"bufio"
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -32,6 +33,13 @@ type rpcMessage struct {
 // body or an SSE stream whose data lines carry the messages, so both shapes are
 // unwrapped here rather than assumed.
 func call(t *testing.T, url string, id int, method string, params any) rpcMessage {
+	return callWith(t, nil, url, id, method, params)
+}
+
+// callWith is call with headers on the request — which is how a caller that
+// reached the plugin through the hub is simulated: the hub leaves the caller's
+// context on the request the transport builds its tool context from.
+func callWith(t *testing.T, header http.Header, url string, id int, method string, params any) rpcMessage {
 	t.Helper()
 
 	payload := map[string]any{"jsonrpc": "2.0", "id": id, "method": method}
@@ -46,6 +54,11 @@ func call(t *testing.T, url string, id int, method string, params any) rpcMessag
 	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		t.Fatalf("new request: %v", err)
+	}
+	for name, values := range header {
+		for _, v := range values {
+			req.Header.Add(name, v)
+		}
 	}
 	// The transport negotiates on these two: it answers with JSON or with an
 	// event stream, and a client that does not advertise both gets a 406.
@@ -286,6 +299,93 @@ func TestHelloTool(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			msg := call(t, url, 3, "tools/call", map[string]any{"name": "hello", "arguments": tt.arguments})
+
+			if got := textContent(t, msg.Result); got != tt.want {
+				t.Errorf("text = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// callerHeader builds the header the hub leaves for an authenticated caller: the
+// context JSON in base64url without padding.
+func callerHeader(t *testing.T, body string) http.Header {
+	t.Helper()
+
+	if !json.Valid([]byte(body)) {
+		t.Fatalf("test context %q is not valid JSON", body)
+	}
+	return http.Header{"X-Ainsel-Context": {base64.RawURLEncoding.EncodeToString([]byte(body))}}
+}
+
+// TestHelloToolCaller calls the tool as a caller that reached the plugin through
+// the hub: the forwarded context names them, so the tool greets that user rather
+// than the plugin. A context the plugin cannot read is no caller at all — the
+// call succeeds with the plain greeting, because that header is the hub's to get
+// right and a tool call must not fail over it.
+func TestHelloToolCaller(t *testing.T) {
+	srv := httptest.NewServer(NewHandler("0.1.0"))
+	t.Cleanup(srv.Close)
+	url := srv.URL
+
+	call(t, url, 1, "initialize", map[string]any{
+		"protocolVersion": "2025-11-25",
+		"capabilities":    map[string]any{},
+		"clientInfo":      map[string]any{"name": "ainsel-plugin-template-test", "version": "0.1.0"},
+	})
+
+	const alice = `{"pluginId":"hello-world","kind":"user","sub":"00u1","username":"alice",` +
+		`"isAdmin":false,"permissions":[],"groups":[{"id":"g1","name":"Platform","role":"member"}],"invocationId":""}`
+
+	tests := []struct {
+		name      string
+		header    http.Header
+		arguments map[string]any
+		want      string
+	}{
+		{
+			name:   "caller greeted by username",
+			header: callerHeader(t, alice),
+			want:   "Hello, alice!",
+		},
+		{
+			// The argument is still what the caller asked for: the context only
+			// fills the gap an argument leaves.
+			name:      "name argument wins",
+			header:    callerHeader(t, alice),
+			arguments: map[string]any{"name": "ops"},
+			want:      "Hello, ops!",
+		},
+		{
+			// A context with no username has no name to greet, so the greeting
+			// falls back rather than saying "Hello, !".
+			name:   "caller without a username",
+			header: callerHeader(t, `{"sub":"00u1","groups":[]}`),
+			want:   "Hello from hello-world!",
+		},
+		{
+			name:   "context that is not base64url",
+			header: http.Header{"X-Ainsel-Context": {"not base64 at all!"}},
+			want:   "Hello from hello-world!",
+		},
+		{
+			name:   "context that is not JSON",
+			header: http.Header{"X-Ainsel-Context": {base64.RawURLEncoding.EncodeToString([]byte("greeting"))}},
+			want:   "Hello from hello-world!",
+		},
+		{
+			name: "no context header",
+			want: "Hello from hello-world!",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			arguments := tt.arguments
+			if arguments == nil {
+				arguments = map[string]any{}
+			}
+			msg := callWith(t, tt.header, url, 2, "tools/call", map[string]any{"name": "hello", "arguments": arguments})
 
 			if got := textContent(t, msg.Result); got != tt.want {
 				t.Errorf("text = %q, want %q", got, tt.want)

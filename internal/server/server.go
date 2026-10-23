@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/ainsel-project/ainsel-plugin-template/internal/api"
+	"github.com/ainsel-project/ainsel-plugin-template/internal/hub"
 )
 
 // Config is what the server needs to serve. ManifestJSON and UI are the
@@ -32,6 +33,11 @@ type Config struct {
 	// Version is the plugin's version, reported by the API. It comes from the
 	// manifest, so the two cannot disagree.
 	Version string
+
+	// Hub is the hub the API calls back to — for the caller's data the plugin does
+	// not have of its own. Nil leaves those calls out, which is how a plugin run on
+	// its own (with no HUB_URL) answers: the same routes, less to report.
+	Hub *hub.Client
 }
 
 // New builds the handler for every route the plugin serves. Unknown paths are
@@ -55,7 +61,7 @@ func New(cfg Config) http.Handler {
 		mux.Handle("GET /ui/", uiHandler(cfg.UI))
 	}
 
-	mux.HandleFunc("GET /api/hello", api.Hello(cfg.Version))
+	mux.HandleFunc("GET /api/hello", api.Hello(cfg.Version, cfg.Hub))
 
 	if cfg.MCP != nil {
 		// No method pattern: the streamable-HTTP transport uses GET, POST and
