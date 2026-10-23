@@ -1,8 +1,8 @@
 // Vendored from github.com/ainsel-project/ainsel shared/api/plugin/manifest.go
-// (branch feat/plugin-system, commit b20eba1). Replace with the AInsel module
-// once it is published — see issue #7.
+// (branch main, commit cc0738c). Replace with the AInsel module once it is
+// published — see issue #7.
 
-// Package plugin parses and validates the AInsel plugin manifest — the
+// Package manifest parses and validates the AInsel plugin manifest — the
 // well-known document (`GET /ainsel-plugin.json`) a plugin image serves to
 // describe itself: identity, the plugin API version it targets, its UI bundle,
 // its backend base path, its MCP endpoint and the audience of its tools, the

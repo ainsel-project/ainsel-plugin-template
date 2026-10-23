@@ -45,24 +45,74 @@ else fails to resolve in the browser rather than quietly bundling a second
 copy. Each specifier maps to a small shim the console serves, backed by the
 module the console already loaded.
 
-## The SDK: defined, not yet installable
+## The SDK: install it, build on it
 
-`@ainsel/plugin-sdk` is the console's own package: `usePluginContext()` (the
-plugin id, the caller, `theme`, `navigate`, and `hub`/`api` HTTP clients), the
-console's primitives (`Button`, `Panel`, `Tabs`, `Tag`, `Notice`, `Field`,
-`Input`, `Select`, `Textarea`, `Dot`, `RegisterTable`, `Markdown`,
-`TimeSeriesChart`, `Sparkbar`) and the manifest/slot types. It is **available at
-runtime** in the console, and **not installable** outside the AInsel repo — it
-is not published to npm, only consumed as a workspace package there:
-[issue #2](https://github.com/ainsel-project/ainsel-plugin-template/issues/2).
+`@ainsel/plugin-sdk` is the console's own package, published to npm so a plugin
+can build against it. It is what this template's UI is written on: the page and
+the slot render the console's components and reach the plugin's backend through
+the SDK's client, instead of shipping plain markup and a hand-written path.
 
-That is why the template's components render plain markup and import nothing
-from it: the specifier resolves at runtime, but `pnpm add @ainsel/plugin-sdk`
-does not, so the template cannot type-check against it. The page reads what it
-needs (the caller, the last invocation) out of its own API reply instead — the
-same information, without the dependency.
+```bash
+pnpm add --save-dev @ainsel/plugin-sdk@^1.1 react
+```
 
-## Calling your own backend: the proxy path
+**Pick the version from the oldest AInsel you want to run on**, and keep the SDK
+minor equal to the manifest's `pluginApi` (`1.1.x` ↔ `pluginApi: "1.1"`; patch
+releases only fix the SDK). AInsel 0.3.0 and later host plugin API `1.1` and take
+`@ainsel/plugin-sdk@^1.1`. Dev dependencies are enough on purpose: at runtime the
+console hands your module its own React and SDK, so neither ends up in your
+bundle ([Externals](#externals-never-bundle-react-or-the-sdk)).
+
+`usePluginContext()` is the host putting its hand in your component:
+
+| Member | Meaning |
+|---|---|
+| `pluginId` | your own id |
+| `user` | `{ sub, username, isAdmin, groups[] }` — the caller, from `GET /api/v1/plugin-context` |
+| `hub` | HTTP client bound to `/api/v1` — the platform API, as the caller |
+| `api` | HTTP client bound to `/api/v1/plugins/<id>/api` — your own backend |
+| `navigate(to)` | in-app navigation, scoped to `/p/<id>` |
+| `theme` | `'light'` or `'dark'`, for an effect that has to follow it |
+
+It also exports the manifest and slot types (`SLOT_IDS`, `SlotProps`), so a slot
+component's props are the host's declared shape rather than a guess.
+
+**Primitives.** Render with the console's own components so your UI matches it
+and follows the theme rather than fighting it: `Button`, `Panel`, `Tabs`, `Tag`,
+`Notice`, `Field`, `Input`, `Select`, `Textarea`, `Dot`, `RegisterTable`,
+`Markdown`, `TimeSeriesChart`, `Sparkbar` — all exported by the SDK. A page built
+out of these looks native without a stylesheet; one built out of `div`s needs a
+stylesheet and still gets the spacing wrong.
+
+```tsx
+import { Panel, Tag } from "@ainsel/plugin-sdk";
+
+// The data comes from the plugin's own API — see below.
+export function HelloAgentPanel({ agentName }: { agentName: string }) {
+  return (
+    <Panel title="Hello">
+      {agentName} <Tag>hello-world</Tag>
+    </Panel>
+  );
+}
+```
+
+## CSS: the classes are yours, the colours are the console's
+
+There is no stylesheet hook in the manifest — you cannot ship a CSS file and have
+the console load it. Two rules follow from mounting inside somebody else's
+document:
+
+- **Prefix every class you emit with your plugin id** — `hello-world-page`,
+  `hello-world-row`. Your markup goes into the console's DOM, and an unprefixed
+  `.panel` belongs to somebody else: either their rule styles your page or yours
+  styles their chrome, and neither is visible until it is wrong on a real screen.
+- **Take colour, spacing and radius from the console's CSS custom properties** —
+  `--paper`, `--ink`, `--signal`, `--u`, `--radius` and the rest, which the
+  console defines per theme. A literal `#0f172a` is a page that is wrong in dark
+  mode; `var(--ink)` is the same page correct in both.
+
+## Calling your own backend: the SDK's client
 
 The browser never talks to the plugin; it only ever talks to AInsel. The hub
 reverse-proxies, per enabled and Ready plugin:
@@ -72,25 +122,32 @@ reverse-proxies, per enabled and Ready plugin:
   scoped credential attached)
 - `/api/v1/plugins/<id>/mcp` → the plugin's MCP endpoint
 
-Only `/api/v1` is published by AInsel's ingress, so the path is absolute from
-the origin and needs no configuration:
+The plugin's own API is what `usePluginContext().api` is bound to, so the
+ordinary call is a path relative to it:
 
-```ts
-fetch(`/api/v1/plugins/hello-world/api/hello${query}`)
+```tsx
+const { api } = usePluginContext();
+const res = await api(`hello${query}`);
+// → GET /api/v1/plugins/hello-world/api/hello
 ```
 
-It hardcodes the plugin id, so rename it when you copy the template
-([getting-started.md](getting-started.md)). It is absolute-from-origin, which
-has one cost: a console served under a sub-path resolves
-`/api/v1/plugins/<id>/api/…` against the origin root, not under that sub-path.
-The SDK's `api` client builds the path off the console's own base URL and is the
-way to outgrow that — one more thing waiting on
-[issue #2](https://github.com/ainsel-project/ainsel-plugin-template/issues/2).
+That is the reason to take the client rather than write the string: the client
+builds the path off the console's own base URL, so a console served under a
+sub-path resolves under that sub-path instead of at the origin root. The path in
+the comment is what it produces for a console at the root — the one to read in
+the network tab, and the one the plugin sees on the other end
+([backend.md](backend.md) is its side of that request, credential included).
 
-It is also why the page cannot be opened on its own: `make run` serves the bundle
-at `/ui/index.js` but has nothing at `/api/v1/plugins/<id>/api/…`, so standalone
-the fetch fails and the page renders its error state. Check the JSON endpoints
-standalone; look at the page inside the console.
+When the client is the wrong shape for a call — a stream, a body it does not
+build — `hub` is the same client bound to `/api/v1`, and a plain `fetch` against
+the mounted path works as well. What never works is a request to the plugin's
+own address: the browser has no route to it and the NetworkPolicy has no hole for
+it ([packaging.md](packaging.md)).
+
+That is also why the page cannot be opened on its own: `make run` serves the
+bundle at `/ui/index.js` but has nothing at `/api/v1/plugins/<id>/api/…`, so
+standalone the fetch fails and the page renders its error state. Check the JSON
+endpoints standalone; look at the page inside the console.
 
 ## Where your page and slots appear
 
@@ -120,7 +177,7 @@ filters, no access to data you have to fetch yourself (see
 A slot with no contributing plugin renders nothing at all — no wrapper element;
 plugins contributing to one slot render in plugin-id order. The template fills
 `agent.panel` with `HelloAgentPanel({ agentName })`, which greets that agent
-through the plugin's own API.
+through the plugin's own API — called with `api`, not with a path.
 
 ## States you must handle
 

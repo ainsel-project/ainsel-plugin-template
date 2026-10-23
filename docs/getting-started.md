@@ -1,16 +1,17 @@
 # Getting started
 
-Copy this repo, rename the places listed below, run the plugin standalone,
-then deploy it into a dev AInsel.
+Copy this repo, rename the places listed below, run the smoke check standalone,
+then run AInsel's dev loop against a dev install.
 
 ## 1. Copy the repo
 
 Create your repository from this one (GitHub's *Use this template*, or clone
 and swap the remote). Then rename everything that still says `hello-world` or
 `ainsel-plugin-template`. The plugin id is the name of the whole thing: pick
-a lowercase slug matching `^[a-z][a-z0-9-]{0,29}[a-z0-9]$` — up to 32
-characters, not ending in `-` (it must stay that shape — it is a URL segment,
-the `Plugin` resource name, and the prefix of your MCP tool names).
+a lowercase slug matching `^[a-z][a-z0-9-]{0,29}[a-z0-9]$` — 2 to 31
+characters, and it may not end in `-` (it must stay that shape — it is a URL
+segment, the `Plugin` resource name, the prefix of your CSS classes and of your
+skill ids, and the prefix of your operator tool names).
 
 | What | Where |
 |---|---|
@@ -60,66 +61,145 @@ make build     # pnpm install + UI build + go build -o bin/plugin
 make run       # go run ./cmd/plugin — listens on :8080 (override with PORT)
 ```
 
-In another terminal:
+Standalone is not where the plugin is used — it is the fast check that the
+manifest, the UI bundle and the MCP routes are all there. In another terminal:
 
 ```bash
 curl -s localhost:8080/ainsel-plugin.json | jq .   # the shipped manifest
 curl -s localhost:8080/healthz                     # ok
-curl -s "localhost:8080/api/hello?agent=builder"   # {"message":"Hello, builder!","version":"0.1.0"}
+curl -s localhost:8080/skills/hello/SKILL.md       # the document the hub fetches
 curl -sI localhost:8080/ui/index.js                # the built ES module
+curl -s -X POST localhost:8080/mcp \
+  -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+```
+
+The MCP call needs no header at all, and that is deliberate: the hub lists a
+plugin's tools with its own background identity, so a `/mcp` that demanded
+something of the caller would take the plugin's tools out of every list
+([mcp.md](mcp.md)).
+
+`/api/hello` is the one route that refuses to answer here:
+
+```bash
+curl -s "localhost:8080/api/hello?agent=builder"
+# {"error":"missing credential"}, with status 401
+```
+
+That is the platform's rule rather than a broken route: the route answers a
+question about the caller, and the caller's identity arrives in
+`X-Ainsel-Credential` — which only the hub writes. Answering that question as
+the plugin's own identity is the one reply that must never be given
+([backend.md](backend.md)). Put the header on by hand and the route works —
+nothing here verifies it, only the hub does:
+
+```bash
+curl -s -H 'X-Ainsel-Credential: ainselp_dev' "localhost:8080/api/hello?agent=builder"
+# {"message":"Hello, builder!","version":"0.1.0"}
 ```
 
 What you check here is the JSON, not the page: the page renders only inside the
 AInsel console, which loads the bundle through the hub proxy and puts the API at
 `/api/v1/plugins/<id>/api/…`. Run on its own, the plugin has nothing at that
 prefix, the page's fetch fails and it shows its error state — expected, not a
-broken bundle ([ui.md](ui.md)). Standalone there is no hub either, so
-`/api/hello` answers with no `caller` and no `lastInvocation`: every route still
-answers without a hub in front of it.
+broken bundle ([ui.md](ui.md)). With no hub either (`HUB_URL` empty) there is
+nobody to ask about the named agent, so the reply carries no `lastInvocation`:
+every route still answers, with less to say.
 
 The MCP endpoint speaks streamable HTTP on `/mcp`;
 `internal/mcp/server_test.go` shows full request/response examples.
 
-## 3. Deploy into a dev AInsel
+## 3. The dev loop
 
-The chart refuses to render without an image digest, because the `Plugin`
-resource pins by digest (see [packaging.md](packaging.md)). Build
-and push your image, then take the digest of what you pushed:
+The loop that shows your plugin in the console is AInsel's: a dev install of the
+platform that takes unsigned images, an image you build and push, and a chart
+that registers what it deployed. AInsel's
+[author guide](https://github.com/ainsel-project/ainsel/blob/main/docs/writing-a-plugin.md#the-development-loop)
+states the same loop; this is the template's side of it.
+
+**1. A dev AInsel that accepts an unsigned image.** Signature verification is a
+platform setting, in AInsel's own values — not a value of this chart:
+
+```yaml
+# values-dev.yaml — AInsel's values, not the plugin's
+plugins:
+  requireSignature: false   # an unsigned image is accepted; a present
+                            # signature must still verify
+```
+
+For any install that is not yours this stays on and the signing identity is
+trusted instead, which is what the template's release workflow produces
+([release.md](release.md)).
+
+**2. Build and push the image, and take the digest.** Not the tag:
+registration wants `sha256:` plus 64 hex characters, and a tag could be
+repointed after signing.
 
 ```bash
 docker build -t <registry>/<your-image>:dev .
 docker push <registry>/<your-image>:dev
 digest=$(docker inspect --format '{{index .RepoDigests 0}}' <registry>/<your-image>:dev | cut -d@ -f2)
+```
 
-helm install <plugin-id> ./chart -n ainsel \
+**3. Deploy it into AInsel's namespace.** The chart renders the Deployment, the
+Service, the NetworkPolicy *and* the `Plugin` CR, so deploying and registering
+are one step — which is what makes a rebuild loop short. There is no "update the
+image" endpoint on the API: you change the `Plugin` resource, and this chart
+owns it, so `helm upgrade` is the change.
+
+```bash
+helm upgrade --install <plugin-id> ./chart -n ainsel \
   --set image.repository=<registry>/<your-image> \
   --set image.digest="$digest"
 ```
 
-The chart also renders the `Plugin` resource (`plugin.create: true` by
-default), which is the install action itself — AInsel never deploys plugin
-workloads.
+The pods are labelled `ainsel.io/plugin: "true"`, which is what AInsel's own
+NetworkPolicy admits to the hub, and the operator only routes to pod endpoints
+running the registered digest ([packaging.md](packaging.md)). `plugin.create:
+false` is for the case where something else (GitOps) owns the `Plugin` resource;
+AInsel can also register a workload you deployed yourself, with `install_plugin`
+or `POST /api/v1/plugins`.
 
-A plugin starts disabled until its declared permissions are approved. Either
-grant them at install time — the command above with one more `--set`:
+**4. Approve the permissions the manifest declares.** Nothing a plugin asked for
+is effective until an admin approves exactly the declared set. Either grant them
+at install — the command above with one more `--set`:
 
 ```bash
-helm install <plugin-id> ./chart -n ainsel \
-  --set image.repository=<registry>/<your-image> \
-  --set image.digest="$digest" \
   --set plugin.approvedPermissions[0]=invocations:read
 ```
 
 or approve them afterwards through AInsel's MCP server as an admin with
-`approve_plugin_permissions`. Check the result with `list_plugins` /
-`get_plugin`.
+`approve_plugin_permissions`. A widened set on upgrade leaves the plugin
+disabled until it is re-approved.
+
+**5. Watch it go Ready.** The event-gateway operator fetches
+`GET /ainsel-plugin.json` from a verified endpoint every 60 s and puts the whole
+story on one condition:
+
+```bash
+kubectl get plugin <plugin-id>    # the Ready column names the reason
+kubectl describe plugin <plugin-id>
+```
+
+The reason is the diagnosis: `PermissionsPending` means step 4 did not happen
+and the message names what is outstanding; `NoVerifiedEndpoints` means no pod is
+running the registered digest; `Unreachable` means the service did not answer in
+5 s; `InvalidManifest` names every field of the served manifest that is wrong —
+including an `id` that is not the `Plugin` name; `Incompatible` means `pluginApi`
+is newer than the host's. The full order and what to do about each:
+AInsel's
+[plugin reference](https://github.com/ainsel-project/ainsel/blob/main/docs/plugin-reference.md#plugin-status-reasons).
+
+Then use it: the page at `/p/<plugin-id>`, the slot on an agent's page, and the
+tool — `hello_world_hello` for an operator on AInsel's MCP server, plain `hello`
+for an agent ([mcp.md](mcp.md)). Check with `list_plugins` / `get_plugin`.
 
 Notes for a dev install:
 
-- Signed images are accepted, not rejected: AInsel verifies cosign keyless
-  signatures, and what it trusts is configured in AInsel's own values — leave
-  `plugins.requireSignature` at its default of `true` and name the workflow
-  identity that signs your releases:
+- Signed images are the normal path, not a dev extra: AInsel verifies cosign
+  keyless signatures, and what it trusts is configured in AInsel's own values —
+  leave `plugins.requireSignature` at its default of `true` outside a dev
+  install and name the workflow identity that signs your releases:
 
   ```yaml
   plugins:
@@ -129,9 +209,8 @@ Notes for a dev install:
           subjectRegExp: ^https://github.com/<org>/<repo>/\.github/workflows/release\.yml@refs/tags/v.*$
   ```
 
-  Turning signature requirements off is a way to break an install, not a dev
-  setting — an unsigned image is what gets rejected, so release through the
-  template's workflow and trust the identity
+  An unsigned image is what gets rejected, so release through the template's
+  workflow and trust the identity
   ([release.md](release.md)).
 - `hub.url` (rendered into the pod's `HUB_URL`) is how the plugin reaches the
   hub to answer a caller's question; it defaults to the hub's Service in
@@ -142,13 +221,18 @@ Notes for a dev install:
   groups in `plugin.groupAccess` (`spec.groupAccess` on the `Plugin` resource).
   Grant the smallest set, at install or later through AInsel's
   `set_plugin_group_access` tool ([packaging.md](packaging.md)).
-- The page, the slot and the caller context work in the console today. The MCP
-  tool is not listed in AInsel's tool set yet — that is phase 6, and the tool
-  audience and plugin-shipped skills that come with it are still uncommitted:
-  [issue #9](https://github.com/ainsel-project/ainsel-plugin-template/issues/9).
-- The local development loop against a running dev AInsel (hot reload, what
-  to expect at each step) is not a defined contract yet —
-  [issue #5](https://github.com/ainsel-project/ainsel-plugin-template/issues/5).
+- The page, the slot and the caller context work in the console, and so does the
+  tool: the hub lists it and calls it, with the audience from the manifest
+  deciding who may reach it ([mcp.md](mcp.md)). The page is built on AInsel's SDK
+  — `@ainsel/plugin-sdk`, a dev dependency, whose minor has to equal the
+  manifest's `pluginApi` (`^1.1` ↔ `"1.1"`, and AInsel 0.3.0 and later host
+  `1.1`) — so it renders the console's primitives and reaches its own backend
+  through the SDK's client ([ui.md](ui.md)).
+
+Uninstall is the other half of the loop: `helm uninstall` removes what this chart
+made, an AInsel-side uninstall removes the `Plugin` CR, the `plugin-<id>`
+registry row and the plugin's skill rows — and leaves everything the plugin
+created through the API running ([packaging.md](packaging.md)).
 
 ## Where to read next
 

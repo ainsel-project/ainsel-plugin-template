@@ -139,6 +139,40 @@ helm install <plugin-id> ./chart -n ainsel \
 ```
 
 Full walkthrough, including permissions approval:
-[getting-started.md](getting-started.md). Uninstall removes the objects this
-chart made — including the registration; anything the plugin *created through
-the API* (agents, connectors, triggers…) stays, by design.
+[getting-started.md](getting-started.md).
+
+## Uninstall: what goes, what stays
+
+There are two uninstalls, and they remove different things — which matters most
+when the second one happens without the first.
+
+`helm uninstall <release>` removes what this chart made: the Deployment, the
+Service, the NetworkPolicy and the `Plugin` resource. That is the whole of it, and
+it is symmetric with the install.
+
+An uninstall done on the AInsel side — `DELETE /api/v1/plugins/<id>`, or the
+`uninstall_plugin` tool — is the one with a rule worth knowing, because the chart
+is not involved: it deletes **only the `Plugin` resource**, plus the two sets of
+records the plugin was the author of:
+
+- the `plugin-<id>` MCP registry row, so agents stop being offered a tool whose
+  endpoint is on its way out;
+- the plugin's skill rows (`hello-world-hello` and its siblings), which the hub
+  stored from the manifest and nobody else can edit.
+
+What stays, deliberately:
+
+- **the Deployment and the Service** — you deployed them, you delete them; an
+  admin removing a registration from the console is not in the business of
+  deleting workloads they did not create;
+- **every resource the plugin created through the platform API** — the agents,
+  triggers, connectors, personas, skills and MCP servers its credential made stay
+  in place and keep working.
+
+The reasoning is on both sides: an agent a plugin made should not stop running
+because the plugin was removed, and an admin who uninstalls should not get a
+cascade they did not ask for. The cost is yours to handle: **your plugin is not
+the lifecycle owner of what it made.** Give what you create a tag, a label or a
+naming convention that identifies it as yours, and say in your own docs how to
+clean it up — the platform will not do it for you, and `helm uninstall` will not
+either unless the chart is what created those objects.

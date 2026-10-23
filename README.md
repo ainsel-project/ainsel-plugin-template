@@ -5,24 +5,38 @@ places, and you have a working plugin that integrates with AInsel the same way
 every other plugin does — manifest, UI bundle, backend API, MCP endpoint, Helm
 chart, signed release.
 
-> **Status: runs standalone today, and appears in a running AInsel today.** The
-> plugin serves its manifest, UI, API, MCP and health (`make run`); AInsel's hub
-> proxy and console runtime are built, so a plugin installed with the chart
-> shows its page, its slot and its caller in the console. What is not built is
-> MCP tool aggregation (phase 6) — the endpoint and the tool exist, AInsel does
-> not list them yet
-> ([issue #9](https://github.com/ainsel-project/ainsel-plugin-template/issues/9)).
-> The `Plugin` resource the chart installs is read by AInsel's reconciler.
+> **Status: runs standalone today, and speaks AInsel's current contract.** The
+> plugin serves its manifest, UI, API, MCP endpoint, skill and health with
+> `make run`; AInsel's hub proxy and console runtime are built, so a plugin
+> installed with the chart shows its page, its slot and its caller in the
+> console, and its tool is listed and called by the hub. Every shape here is
+> AInsel's own rather than invented: this template is verified against AInsel
+> `cc0738c`, whose
+> [plugin reference](https://github.com/ainsel-project/ainsel/blob/main/docs/plugin-reference.md)
+> is the lookup table and whose
+> [author guide](https://github.com/ainsel-project/ainsel/blob/main/docs/writing-a-plugin.md)
+> is the walkthrough. The UI is built on the console's own SDK —
+> `@ainsel/plugin-sdk` from npm — so the page renders console primitives and
+> calls its backend through the SDK's client rather than guessing the path.
+> What stays vendored is the manifest package, until AInsel publishes it as a Go
+> module
+> ([issue #7](https://github.com/ainsel-project/ainsel-plugin-template/issues/7))
+> — the open gaps are listed in
+> [docs/open-contracts.md](docs/open-contracts.md). The `Plugin` resource the
+> chart installs is read by AInsel's reconciler.
 
 ## What a plugin is
 
 A container in the AInsel namespace that serves a manifest
 (`GET /ainsel-plugin.json`), a UI bundle the AInsel console loads at runtime,
-an optional backend API and an optional MCP endpoint. AInsel's hub is the
-front door for all of it: the browser and agents only ever talk to AInsel,
-which proxies `/api/v1/plugins/<id>/ui/*`, `/api/v1/plugins/<id>/api/*` and
-`/api/v1/plugins/<id>/mcp` to the plugin's pods. An admin registers the plugin
-with a `Plugin` resource (`ainsel.dev/v1alpha1`) that pins the image by digest.
+an optional backend API, an optional MCP endpoint and optional skill documents.
+AInsel's hub is the front door for all of it: the browser and agents only ever
+talk to AInsel, which proxies `/api/v1/plugins/<id>/ui/*`,
+`/api/v1/plugins/<id>/api/*` and `/api/v1/plugins/<id>/mcp` to the plugin's
+pods, lists the plugin's tools for its own MCP server and for agent runtimes,
+and fetches the skill documents the manifest declares. An admin registers the
+plugin with a `Plugin` resource (`ainsel.dev/v1alpha1`) that pins the image by
+digest.
 
 ## Hello world
 
@@ -38,9 +52,16 @@ every integration point whose AInsel contract is defined today:
 - **Backend API** `GET /api/hello?agent=<name>` returning
   `{ "message": …, "version": … }` — plus the caller the hub forwarded and that
   agent's last invocation, read from the hub with the request's own credential.
-- **MCP tool** `hello` over streamable HTTP at `/mcp` (stateless); in AInsel it
-  is qualified as `hello-world_hello` — the naming is defined, the tool list is
-  phase 6 ([issue #9](https://github.com/ainsel-project/ainsel-plugin-template/issues/9)).
+  Without that credential it answers `401 {"error":"missing credential"}`
+  instead of greeting as the plugin itself.
+- **MCP tool** `hello` over streamable HTTP at `/mcp` (stateless), with
+  `mcp.audience: { "hello": "both" }`. An operator reaches it as
+  `hello_world_hello` through AInsel's MCP server; an agent reaches it as plain
+  `hello` through the `plugin-hello-world` registry row the hub maintains
+  ([docs/mcp.md](docs/mcp.md)).
+- **Skill** `skills/hello/SKILL.md`, served at the path the manifest names so
+  the hub can fetch it; the registry row comes back as `hello-world-hello`,
+  tagged `plugin:hello-world` and read-only through the API.
 - **Chart**: Deployment (image by digest, distroless, read-only root
   filesystem, the `ainsel.io/plugin` pod label AInsel selects plugin pods by),
   Service, NetworkPolicy (the hub and AInsel's operator are the only clients)
@@ -69,11 +90,15 @@ purpose — no invented formats. Each one is an open issue labelled
 3. Check it answers:
 
    ```bash
-   curl -s localhost:8080/ainsel-plugin.json | jq '.id, .permissions'
-   curl -s "localhost:8080/api/hello?agent=builder"
+   curl -s localhost:8080/ainsel-plugin.json | jq '.id, .mcp.audience, .skills'
+   curl -s localhost:8080/skills/hello/SKILL.md | head -3
+   curl -s -o /dev/null -w '%{http_code}\n' "localhost:8080/api/hello?agent=builder"   # 401
    ```
 
-Then deploy the chart into a dev AInsel — see
+   That `401` is the plugin working: the API greets the caller the hub
+   forwarded, and standalone there is no forwarded credential to greet with.
+
+Then deploy it into a dev AInsel — the dev loop is
 [docs/getting-started.md](docs/getting-started.md).
 
 ## Layout
@@ -84,11 +109,12 @@ Then deploy the chart into a dev AInsel — see
 ├── assets.go                 go:embed of the manifest and ui/dist
 ├── cmd/plugin/main.go        startup: parse manifest, serve, graceful shutdown
 ├── internal/
-│   ├── server/               the one mux: /ainsel-plugin.json, /healthz, /ui/, /api/, /mcp
+│   ├── server/               the one mux: /ainsel-plugin.json, /healthz, /ui/, /skills/, /api/, /mcp
 │   ├── api/                  backend API handlers (manifest api.basePath)
-│   ├── hub/                  the forwarded caller, and the client that calls the hub back
+│   ├── hub/                  the forwarded caller and invocation id, and the client that calls the hub back
 │   ├── mcp/                  MCP endpoint (streamable HTTP, stateless)
 │   └── manifest/             AInsel manifest parser (vendored — issue #7)
+├── skills/hello/SKILL.md     the skill the manifest declares, fetched by the hub
 ├── ui/                       pnpm + Vite library build → dist/index.js (ES module)
 │   └── src/                  index.tsx exports HelloPage + HelloAgentPanel
 ├── chart/                    Helm: Deployment, Service, NetworkPolicy, Plugin CR
@@ -104,14 +130,21 @@ Start with [docs/getting-started.md](docs/getting-started.md), then:
 
 - [docs/structure.md](docs/structure.md) — what lives where and why
 - [docs/manifest.md](docs/manifest.md) — every field, the closed vocabularies
-- [docs/ui.md](docs/ui.md) — exports, externals, the proxy path, slot props
-- [docs/backend.md](docs/backend.md) — routes, the hub as front door
+- [docs/ui.md](docs/ui.md) — exports, externals, the SDK, slot props
+- [docs/backend.md](docs/backend.md) — routes, the hub as front door, the
+  credential rule and the visibility lookup
 - [docs/mcp.md](docs/mcp.md) — tools, naming, the stateless endpoint
 - [docs/packaging.md](docs/packaging.md) — chart, digest pinning, NetworkPolicy
 - [docs/release.md](docs/release.md) — tagging, keyless signing, the digest
 - [docs/checklist.md](docs/checklist.md) — what to pass before you tag
 - [docs/open-contracts.md](docs/open-contracts.md) — what is intentionally
   missing, and the issue tracking each gap
+
+The contract this template implements is AInsel's —
+[plugin reference](https://github.com/ainsel-project/ainsel/blob/main/docs/plugin-reference.md)
+for the fields and headers,
+[writing a plugin](https://github.com/ainsel-project/ainsel/blob/main/docs/writing-a-plugin.md)
+for the walkthrough; both verified against AInsel `main` at `cc0738c`.
 
 Background:
 [design: first plugins & template](docs/design/2026-10-22-first-plugins-design.md),

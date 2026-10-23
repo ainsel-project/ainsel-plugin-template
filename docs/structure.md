@@ -9,33 +9,43 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
 .
 ├── ainsel-plugin.json        the manifest — source of truth, served verbatim,
 │                             embedded in the binary
-├── assets.go                 package plugintemplate: go:embed of ainsel-plugin.json
-│                             and of ui/dist (exposed as ManifestJSON / UI())
+├── assets.go                 package plugintemplate: go:embed of ainsel-plugin.json,
+│                             of ui/dist and of skills/ (exposed as ManifestJSON /
+│                             UI() / Skills())
+├── skills/hello/SKILL.md     the skill the manifest declares, fetched by the hub
+│                             and stored as the row `hello-world-hello`
 ├── cmd/plugin/main.go        startup: parse+validate the embedded manifest, check
 │                             its paths against the mounts, read $PORT (8080
 │                             default) and $HUB_URL (empty = no hub), serve with
 │                             request timeouts, shut down gracefully
 ├── internal/
 │   ├── server/server.go      the one mux: GET /ainsel-plugin.json (body as-is),
-│   │                         GET /healthz, GET /ui/* (no directory listing),
-│   │                         GET /api/hello, /mcp (any method); rejects paths
-│   │                         containing "..", 404s everything else, 405s a wrong
-│   │                         method on a mounted path
+│   │                         GET /healthz, GET /ui/* and GET /skills/* (no
+│   │                         directory listing), GET /api/hello, /mcp (any
+│   │                         method); rejects paths containing "..", 404s
+│   │                         everything else, 405s a wrong method on a mounted
+│   │                         path
 │   ├── server/manifest_routes.go
 │   │                         CheckManifestRoutes: the manifest's api.basePath,
-│   │                         mcp.path and ui.entry must be the paths above
+│   │                         mcp.path, ui.entry and every skills[].path must be
+│   │                         paths the server above actually serves
 │   ├── api/hello.go          GET /api/hello — {message, version} plus caller and
-│   │                         lastInvocation when there is a caller to report;
-│   │                         ?agent=<name> → "Hello, <name>!"; hello_test.go covers it
-│   ├── hub/caller.go         the caller the hub forwards in X-Ainsel-Context:
-│   │                         decode (a bad value is "no caller", never an error),
-│   │                         plus the credential header and the context staging
-│   │                         the MCP transport uses
+│   │                         lastInvocation when there is a caller to report, and
+│   │                         401 {"error":"missing credential"} when the request
+│   │                         carries none; ?agent=<name> → "Hello, <name>!";
+│   │                         hello_test.go covers it
+│   ├── hub/caller.go         the caller the hub forwards in X-Ainsel-Context and
+│   │                         the invocation id it forwards in
+│   │                         X-Ainsel-Invocation-Id: decode (a bad value is "no
+│   │                         caller"/"no id", never an error), plus the context
+│   │                         staging the MCP transport uses
 │   ├── hub/client.go         calls the hub with the request's credential at
 │   │                         $HUB_URL; no client at all when HUB_URL is empty
 │   ├── mcp/server.go         the MCP endpoint: mcp-go server named by the
-│   │                         pluginName const, tool `hello` (annotated read-only),
-│   │                         streamable HTTP, stateless, caller read off the request
+│   │                         pluginName const, tool `hello` (annotated read-only,
+│   │                         audience `both` in the manifest), streamable HTTP,
+│   │                         stateless; caller and invocation id read off the
+│   │                         request and staged on the tool call's context
 │   └── manifest/manifest.go  the AInsel manifest schema, parser and vocabularies
 │                             (vendored from AInsel shared/api/plugin — issue #7);
 │                             manifest_test.go pins the shipped manifest
@@ -48,7 +58,8 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
 │   │                         @ainsel/plugin-sdk
 │   ├── src/index.tsx         the module the console imports: exports HelloPage
 │   │                         and HelloAgentPanel (components only, no side effects)
-│   ├── src/api.ts            fetchHello → GET /api/v1/plugins/hello-world/api/hello
+│   ├── src/api.ts            the call to the plugin's own backend, on the SDK's
+│   │                         `api` client (types mirror the Go handlers)
 │   ├── src/useHello.ts       loading/error/ok state for the fetch, reloads on
 │   │                         agent change, ignores superseded responses
 │   ├── src/HelloPage.tsx     the manifest's page "/"
@@ -100,18 +111,15 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
 
 ## What is deliberately not in the tree
 
-- **SDK usage in the UI** — `@ainsel/plugin-sdk` is external and untouched.
-  The console does resolve that specifier for plugin modules, but the package
-  is not published anywhere a plugin project can install it from, so the
-  template cannot import or type-check against it:
-  [issue #2](https://github.com/ainsel-project/ainsel-plugin-template/issues/2).
 - **A background-credential client** — the hub will mint one for work with no
-  user behind the call, from the plugin's own pod; the hello-world has no
-  background work, so `internal/hub/` only carries the per-request client
-  ([backend.md](backend.md)).
-- **MCP tool aggregation** — the endpoint and the tool exist; listing them in
-  AInsel's tool set, the tool audience and plugin-shipped skills are AInsel
-  phase 6 and not defined yet:
-  [issue #9](https://github.com/ainsel-project/ainsel-plugin-template/issues/9).
+  user behind the call, from the plugin's own pod, good for five minutes; the
+  hello-world has no background work, so `internal/hub/` only carries the
+  per-request client ([backend.md](backend.md)).
+- **A cost figure for a run** — the per-run cost a plugin can reach goes back 7
+  days at most, and hello-world shows no cost rather than a window it cannot
+  name: [issue #11](https://github.com/ainsel-project/ainsel-plugin-template/issues/11).
 
-The full list of such gaps is [open-contracts.md](open-contracts.md).
+The full list of such gaps is [open-contracts.md](open-contracts.md), and the
+contract they are measured against is AInsel's own
+[plugin reference](https://github.com/ainsel-project/ainsel/blob/main/docs/plugin-reference.md)
+and [author guide](https://github.com/ainsel-project/ainsel/blob/main/docs/writing-a-plugin.md).
