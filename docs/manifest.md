@@ -33,7 +33,7 @@ The shipped manifest:
 
 | Field | Required | Rule |
 |---|---|---|
-| `id` | yes | Slug matching `^[a-z][a-z0-9-]{0,29}[a-z0-9]$` — 1 to 32 characters, and it may not end in `-`. Used everywhere as *the* name: the hub proxy path (`/api/v1/plugins/<id>/…`), the `Plugin` resource's `metadata.name`, the label `ainsel.dev/plugin`, and the prefix of your MCP tool names in AInsel. |
+| `id` | yes | Slug matching `^[a-z][a-z0-9-]{0,29}[a-z0-9]$` — 2 to 31 characters, and it may not end in `-`. Used everywhere as *the* name: the hub proxy path (`/api/v1/plugins/<id>/…`), the `Plugin` resource's `metadata.name`, the label `ainsel.dev/plugin`, and the prefix of your MCP tool names in AInsel. |
 | `displayName` | yes | Non-empty; shown in the console before the plugin has been reached. |
 | `version` | yes | Non-empty; the API and the MCP endpoint report this exact value, because they read it from the parsed manifest. |
 | `description` | no | One line about what the plugin does. |

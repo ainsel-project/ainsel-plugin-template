@@ -1,6 +1,6 @@
 // Package api holds the plugin's backend HTTP handlers — the routes declared
 // by `api.basePath` in the manifest. The console reaches them only through the
-// AInsel hub proxy (which mounts them under /plugins/<id>), but they are plain
+// AInsel hub proxy (which mounts them under /api/v1/plugins/<id>/api), but they are plain
 // handlers with no hub-specific assumptions, so they run unchanged when the
 // plugin is started on its own.
 package api

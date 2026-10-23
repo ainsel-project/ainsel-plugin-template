@@ -19,8 +19,16 @@ spec:
   policyTypes:
     - Ingress
   ingress:
+    # An empty from admits every source, and an empty matchLabels every pod in
+    # the namespace: both would turn this policy into allow-all, so refuse them.
+    {{- if not .Values.networkPolicy.allowFrom }}
+    {{- fail "networkPolicy.allowFrom must name at least the hub and the operator" }}
+    {{- end }}
     - from:
         {{- range .Values.networkPolicy.allowFrom }}
+        {{- if not . }}
+        {{- fail "networkPolicy.allowFrom entries must not be empty" }}
+        {{- end }}
         - podSelector:
             matchLabels:
               {{- toYaml . | nindent 14 }}

@@ -228,6 +228,18 @@ grep -qE -- '^[[:space:]]+port: 9090$' <<<"$np_moved" ||
   fail "service.port=9090 does not move the NetworkPolicy port: $np_moved"
 pass "service.port=9090 moves the NetworkPolicy port to 9090"
 
+# --- (c2) an empty allowFrom would be allow-all: the render must refuse it ---
+
+for bad in 'networkPolicy.allowFrom=null' 'networkPolicy.allowFrom[0]=null'; do
+  if out="$(render --set "$bad" 2>&1)"; then
+    fail "render with $bad succeeded, expected it to fail"
+  fi
+  case "$out" in
+  *"networkPolicy.allowFrom"*) pass "render with $bad fails instead of allowing every source" ;;
+  *) fail "render with $bad failed for another reason: $out" ;;
+  esac
+done
+
 # --- (d) the chart lints -----------------------------------------------------
 
 if ! lint_out="$(helm lint "$CHART_DIR" --set "image.digest=${DIGEST}" 2>&1)"; then
