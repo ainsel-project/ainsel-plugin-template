@@ -1,7 +1,8 @@
 // Package server wires the plugin's HTTP surface: the manifest it describes
 // itself with, the health check the deployment probes, the embedded UI bundle
-// the console loads, the backend API, and the MCP endpoint. Everything is
-// served from one mux on one port, which is what a plugin container is.
+// the console loads, the skill documents agents read, the backend API, and the
+// MCP endpoint. Everything is served from one mux on one port, which is what a
+// plugin container is.
 package server
 
 import (
@@ -15,7 +16,7 @@ import (
 	"github.com/ainsel-project/ainsel-plugin-template/internal/hub"
 )
 
-// Config is what the server needs to serve. ManifestJSON and UI are the
+// Config is what the server needs to serve. ManifestJSON, UI and Skills are the
 // embedded assets from the root package; MCP is the streamable-HTTP handler,
 // nil until the plugin has one, in which case /mcp is simply not there.
 type Config struct {
@@ -25,6 +26,11 @@ type Config struct {
 
 	// UI is the built UI bundle, served under GET /ui/. Nil serves no UI.
 	UI fs.FS
+
+	// Skills is the plugin's skill documents, served under GET /skills/ at the
+	// paths the manifest's skills[] names. Nil serves none, which is how a
+	// plugin with no skill is built.
+	Skills fs.FS
 
 	// MCP is the MCP endpoint, mounted at /mcp for any method. Nil leaves the
 	// path a 404.
@@ -58,7 +64,11 @@ func New(cfg Config) http.Handler {
 	})
 
 	if cfg.UI != nil {
-		mux.Handle("GET /ui/", uiHandler(cfg.UI))
+		mux.Handle("GET /ui/", serveTree("/ui", cfg.UI, nil))
+	}
+
+	if cfg.Skills != nil {
+		mux.Handle("GET /skills/", serveTree("/skills", cfg.Skills, skillContentTypes))
 	}
 
 	mux.HandleFunc("GET /api/hello", api.Hello(cfg.Version, cfg.Hub))
@@ -82,26 +92,38 @@ func New(cfg Config) http.Handler {
 	})
 }
 
-// uiHandler serves the UI bundle under /ui/ and never lists a directory. The
-// bundle has no index.html, so the stock file server would answer a directory
-// with a listing advertising the bundle's contents; a directory is treated like
-// any other missing file and is a 404.
-func uiHandler(bundle fs.FS) http.Handler {
-	files := http.StripPrefix("/ui", http.FileServerFS(bundle))
+// skillContentTypes pins the Content-Type of the files whose meaning depends on
+// it: the hub stores what it fetches from a manifest's skills[].path as a
+// markdown document, and a body served as sniffed text/plain reads as the wrong
+// file. Anything not listed is left to net/http's own detection.
+var skillContentTypes = map[string]string{
+	".md": "text/markdown; charset=utf-8",
+}
+
+// serveTree serves tree under prefix (written without its trailing slash) and
+// never lists a directory. Neither the UI bundle nor the skill documents have an
+// index document, so the stock file server would answer a directory with a
+// listing advertising what the plugin embeds; a directory is treated like any
+// other missing file and is a 404.
+func serveTree(prefix string, tree fs.FS, contentTypes map[string]string) http.Handler {
+	files := http.StripPrefix(prefix, http.FileServerFS(tree))
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The dot-dot guard in New has already run, so this path has no ".."
 		// segment to outsmart the lookup below. Cleaning it puts the name in
-		// the form fs.FS wants: "/ui/assets/" and "/ui/assets" both become
-		// "assets", which is the directory that must not be listed.
-		name := path.Clean("/" + strings.TrimPrefix(r.URL.Path, "/ui"))
+		// the form fs.FS wants: "/skills/guide/" and "/skills/guide" both become
+		// "guide", which is the directory that must not be listed.
+		name := path.Clean("/" + strings.TrimPrefix(r.URL.Path, prefix))
 		if name == "/" {
 			http.NotFound(w, r)
 			return
 		}
-		if info, err := fs.Stat(bundle, strings.TrimPrefix(name, "/")); err == nil && info.IsDir() {
+		if info, err := fs.Stat(tree, strings.TrimPrefix(name, "/")); err == nil && info.IsDir() {
 			http.NotFound(w, r)
 			return
+		}
+		if ct := contentTypes[strings.ToLower(path.Ext(name))]; ct != "" {
+			w.Header().Set("Content-Type", ct)
 		}
 		files.ServeHTTP(w, r)
 	})
