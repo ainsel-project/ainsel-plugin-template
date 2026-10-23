@@ -1,0 +1,57 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "hello-world.fullname" . }}
+  labels:
+    {{- include "hello-world.labels" . | nindent 4 }}
+spec:
+  # One replica: a plugin is stateless and scales with the hub's traffic, but an
+  # HPA would need a metric the template does not invent. Raise this per install.
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "hello-world.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "hello-world.labels" . | nindent 8 }}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+      containers:
+        - name: plugin
+          # Pinned by digest, the same digest the Plugin resource carries, so
+          # what runs is what the hub registered and what release signing bound.
+          image: "{{ .Values.image.repository }}@{{ required "image.digest is required" .Values.image.digest }}"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.port }}
+              protocol: TCP
+          env:
+            # The binary listens on $PORT. It is rendered from the same value the
+            # container port, the Service and the NetworkPolicy use, so the port
+            # the hub reaches and the port the binary binds cannot drift apart.
+            - name: PORT
+              value: "{{ .Values.service.port }}"
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            readOnlyRootFilesystem: true
+            # The pod runs as a fixed non-root uid with no capabilities; these
+            # close the two remaining ways a container process gets privileges
+            # back: setuid/escalation and a kernel profile the runtime allows.
+            allowPrivilegeEscalation: false
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop:
+                - ALL

@@ -1,0 +1,109 @@
+// Command plugin runs the hello-world plugin: it serves the embedded manifest,
+// a health check, the embedded UI bundle, the backend API and the MCP endpoint
+// from one port.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	plugintemplate "github.com/ainsel-project/ainsel-plugin-template"
+	"github.com/ainsel-project/ainsel-plugin-template/internal/manifest"
+	"github.com/ainsel-project/ainsel-plugin-template/internal/mcp"
+	"github.com/ainsel-project/ainsel-plugin-template/internal/server"
+)
+
+// shutdownTimeout bounds the graceful shutdown, so a stuck request cannot hold
+// the pod past the point Kubernetes wants it gone.
+const shutdownTimeout = 10 * time.Second
+
+// Request timeouts for the server. Without them a connection that opens and
+// never finishes its request (Slowloris) holds a goroutine and a fd forever,
+// and a plugin has no other client than the hub to negotiate that with.
+//
+// WriteTimeout is the ceiling on one response, an open SSE stream included, so
+// a plugin whose tool call streams for longer raises it (or moves the long
+// stream to its own handler) rather than losing the call at 30s.
+const (
+	readHeaderTimeout = 5 * time.Second
+	readTimeout       = 15 * time.Second
+	writeTimeout      = 30 * time.Second
+	idleTimeout       = 60 * time.Second
+)
+
+func main() {
+	if err := run(); err != nil {
+		log.Fatalf("plugin: %v", err)
+	}
+}
+
+func run() error {
+	// Parse the embedded manifest once, at startup: a template whose manifest
+	// does not validate is broken at its root, and the version the API reports
+	// comes from it so the two can never disagree.
+	m, err := manifest.Parse(plugintemplate.ManifestJSON)
+	if err != nil {
+		return fmt.Errorf("embedded manifest is invalid: %w", err)
+	}
+
+	// The manifest is what the hub proxies by and the mounts are what this
+	// binary serves; if a rename moved one and not the other, the plugin would
+	// start Ready and answer nothing. Refuse to start instead.
+	if err := server.CheckManifestRoutes(m); err != nil {
+		return fmt.Errorf("manifest paths do not match the routes the server mounts: %w", err)
+	}
+
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "8080"
+	}
+
+	srv := &http.Server{
+		Addr:              ":" + port,
+		ReadHeaderTimeout: readHeaderTimeout,
+		ReadTimeout:       readTimeout,
+		WriteTimeout:      writeTimeout,
+		IdleTimeout:       idleTimeout,
+		Handler: server.New(server.Config{
+			ManifestJSON: plugintemplate.ManifestJSON,
+			UI:           plugintemplate.UI(),
+			MCP:          mcp.NewHandler(m.Version),
+			Version:      m.Version,
+		}),
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	serveErr := make(chan error, 1)
+	go func() {
+		log.Printf("plugin %s listening on %s", m.ID, srv.Addr)
+		// ErrServerClosed is the expected result of Shutdown, not a failure.
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			serveErr <- err
+			return
+		}
+		serveErr <- nil
+	}()
+
+	select {
+	case err := <-serveErr:
+		return err
+	case <-ctx.Done():
+		log.Printf("signal received, shutting down (up to %s for in-flight requests)", shutdownTimeout)
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("shutdown: %w", err)
+	}
+	return nil
+}

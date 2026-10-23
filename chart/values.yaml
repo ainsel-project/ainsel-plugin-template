@@ -1,0 +1,38 @@
+# Default values for the hello-world plugin chart.
+
+image:
+  repository: ghcr.io/ainsel-project/ainsel-plugin-template
+  # digest is required: AInsel's Plugin resource pins the image by digest, so a
+  # signed release binds to exactly what runs. The chart refuses to render
+  # without it (see chart/tests/render_test.sh).
+  digest: ""
+
+service:
+  # The only port number in the chart: the container port, the $PORT the binary
+  # reads, the Service port and the NetworkPolicy's allowed port all render from
+  # here (pinned by chart/tests/render_test.sh).
+  port: 8080
+
+plugin:
+  # create renders the ainsel.dev/v1alpha1 Plugin resource that registers this
+  # plugin with the hub. Turn it off when the CR is managed elsewhere (e.g. by
+  # GitOps or a separate app-of-apps).
+  create: true
+  disabled: false
+  # Permissions from the closed vocabulary the plugin is granted without an
+  # admin approving each one. Empty means the list is left off the resource.
+  approvedPermissions: []
+
+networkPolicy:
+  enabled: true
+  # Only the hub talks to a plugin: the browser and agents reach it through the
+  # hub proxy, never directly.
+  hubPodSelector:
+    app.kubernetes.io/name: ainsel-hub-backend
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi
