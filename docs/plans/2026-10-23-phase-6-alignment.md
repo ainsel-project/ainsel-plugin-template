@@ -57,3 +57,14 @@
 - [ ] Step 4: `docs/backend.md`: the 401 rule, background credential fetched when needed (5-minute TTL), the visibility lookup pattern (`POST /api/v1/plugin-context/visible`) and AInsel's copyable `visibility_test.go`. `docs/ui.md`: class prefix, console CSS tokens, the 14 primitives as available in the console but not installable (#2). `docs/packaging.md`: uninstall deletes only the `Plugin` CR, the `plugin-<id>` row and skill rows; resources the plugin created stay.
 - [ ] Step 5: `docs/open-contracts.md`: #5 and #9 move to Resolved (what landed); #2 narrowed (SDK not published); #7 open; add #11 (per-run cost beyond 7 days). Link AInsel's `docs/plugin-reference.md` and `docs/writing-a-plugin.md` as the contract.
 - [ ] Step 6: Commit `docs: describe tool audiences, skills and the dev loop`.
+
+### Task 4: UI on the published SDK
+
+AInsel PR #135 is merged (main `cc0738c`) and `@ainsel/plugin-sdk@1.1.0` is on npm (published by AInsel's `plugin-sdk.yml`), which resolves #2.
+
+**Files:** `ui/package.json`, `ui/pnpm-lock.yaml`, `ui/vite.config.ts`, `ui/src/*` (+ tests), `ui/src/bundle.test.ts`.
+
+- [ ] Step 1: `pnpm -C ui add -D @ainsel/plugin-sdk@^1.1` (react is already a dev dependency). `@ainsel/plugin-sdk` stays in the Vite `external` list.
+- [ ] Step 2: Failing tests (vitest, with `@ainsel/plugin-sdk` mocked via `vi.mock`): the page calls `usePluginContext().api` for `GET /hello` instead of `fetch`, and renders the greeting and groups inside the SDK's `Panel`; the agent panel renders the last run through the SDK primitives; a 401 from the API renders a `Notice` saying the caller is not signed in; every class the UI emits starts with `hello-world-`. The bundle test asserts the built module imports `@ainsel/plugin-sdk` as a bare specifier and bundles none of it.
+- [ ] Step 3: Implement with `usePluginContext()` (`api` is bound to `/api/v1/plugins/<id>/api`) and the primitives; delete the plain-`fetch` client and the hard-coded prefix. Colours only from console tokens.
+- [ ] Step 4: `pnpm -C ui test && pnpm -C ui build && go test ./...` pass. Commit `feat: build the ui on the published plugin sdk`.
