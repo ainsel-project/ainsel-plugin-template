@@ -5,12 +5,14 @@ places, and you have a working plugin that integrates with AInsel the same way
 every other plugin does — manifest, UI bundle, backend API, MCP endpoint, Helm
 chart, signed release.
 
-> **Status: runs standalone today; inside AInsel once plugin-system phases
-> 4–6 ship.** The plugin serves its manifest, UI, API, MCP and health today
-> (`make run`); AInsel's hub proxy (phase 4), console runtime (phase 5) and
-> MCP aggregation (phase 6) are what make it show up in the console. The
-> `Plugin` resource the chart installs is already read by AInsel's phase-1
-> reconciler.
+> **Status: runs standalone today, and appears in a running AInsel today.** The
+> plugin serves its manifest, UI, API, MCP and health (`make run`); AInsel's hub
+> proxy and console runtime are built, so a plugin installed with the chart
+> shows its page, its slot and its caller in the console. What is not built is
+> MCP tool aggregation (phase 6) — the endpoint and the tool exist, AInsel does
+> not list them yet
+> ([issue #9](https://github.com/ainsel-project/ainsel-plugin-template/issues/9)).
+> The `Plugin` resource the chart installs is read by AInsel's reconciler.
 
 ## What a plugin is
 
@@ -18,9 +20,9 @@ A container in the AInsel namespace that serves a manifest
 (`GET /ainsel-plugin.json`), a UI bundle the AInsel console loads at runtime,
 an optional backend API and an optional MCP endpoint. AInsel's hub is the
 front door for all of it: the browser and agents only ever talk to AInsel,
-which proxies `/plugins/<id>/ui/*`, `/plugins/<id>/api/*` and
-`/plugins/<id>/mcp` to the plugin's pods. An admin registers the plugin with
-a `Plugin` resource (`ainsel.dev/v1alpha1`) that pins the image by digest.
+which proxies `/api/v1/plugins/<id>/ui/*`, `/api/v1/plugins/<id>/api/*` and
+`/api/v1/plugins/<id>/mcp` to the plugin's pods. An admin registers the plugin
+with a `Plugin` resource (`ainsel.dev/v1alpha1`) that pins the image by digest.
 
 ## Hello world
 
@@ -34,12 +36,15 @@ every integration point whose AInsel contract is defined today:
 - **Slot** `agent.panel` filled by `HelloAgentPanel`, which greets the agent
   the slot hands it.
 - **Backend API** `GET /api/hello?agent=<name>` returning
-  `{ "message": …, "version": … }`.
-- **MCP tool** `hello` over streamable HTTP at `/mcp` (stateless); AInsel
-  lists it as `hello-world_hello`.
+  `{ "message": …, "version": … }` — plus the caller the hub forwarded and that
+  agent's last invocation, read from the hub with the request's own credential.
+- **MCP tool** `hello` over streamable HTTP at `/mcp` (stateless); in AInsel it
+  is qualified as `hello-world_hello` — the naming is defined, the tool list is
+  phase 6 ([issue #9](https://github.com/ainsel-project/ainsel-plugin-template/issues/9)).
 - **Chart**: Deployment (image by digest, distroless, read-only root
-  filesystem), Service, NetworkPolicy (hub is the only client) and the
-  `Plugin` resource.
+  filesystem, the `ainsel.io/plugin` pod label AInsel selects plugin pods by),
+  Service, NetworkPolicy (the hub and AInsel's operator are the only clients)
+  and the `Plugin` resource.
 - **Release**: tag `v*` → image to GHCR, cosign keyless signature, chart to
   GHCR — see [docs/release.md](docs/release.md).
 
@@ -81,6 +86,7 @@ Then deploy the chart into a dev AInsel — see
 ├── internal/
 │   ├── server/               the one mux: /ainsel-plugin.json, /healthz, /ui/, /api/, /mcp
 │   ├── api/                  backend API handlers (manifest api.basePath)
+│   ├── hub/                  the forwarded caller, and the client that calls the hub back
 │   ├── mcp/                  MCP endpoint (streamable HTTP, stateless)
 │   └── manifest/             AInsel manifest parser (vendored — issue #7)
 ├── ui/                       pnpm + Vite library build → dist/index.js (ES module)

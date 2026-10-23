@@ -8,9 +8,9 @@ then deploy it into a dev AInsel.
 Create your repository from this one (GitHub's *Use this template*, or clone
 and swap the remote). Then rename everything that still says `hello-world` or
 `ainsel-plugin-template`. The plugin id is the name of the whole thing: pick
-a lowercase slug matching `^[a-z][a-z0-9-]{1,30}$` (it must stay that shape —
-it is a URL segment, the `Plugin` resource name, and the prefix of your MCP
-tool names).
+a lowercase slug matching `^[a-z][a-z0-9-]{0,29}[a-z0-9]$` — up to 32
+characters, not ending in `-` (it must stay that shape — it is a URL segment,
+the `Plugin` resource name, and the prefix of your MCP tool names).
 
 | What | Where |
 |---|---|
@@ -22,7 +22,7 @@ tool names).
 | Chart render-test expectations | `chart/tests/render_test.sh` |
 | Go module path | `go.mod` → `module`, and the import paths in `assets.go`, `cmd/plugin/main.go` and every file under `internal/` |
 | MCP server identity | `internal/mcp/server.go` → the `pluginName` constant |
-| UI API base path | `ui/src/api.ts` → `/plugins/hello-world/api/hello`, the same path in the `ui/src/useHello.ts` comment, and the paths asserted in `ui/src/useHello.test.tsx` and `ui/src/HelloAgentPanel.test.tsx` |
+| UI API base path | `ui/src/api.ts` → `/api/v1/plugins/hello-world/api/hello`, the same path in the `ui/src/useHello.ts` comment, and the paths asserted in `ui/src/useHello.test.tsx` and `ui/src/HelloAgentPanel.test.tsx` |
 | UI package name | `ui/package.json` → `name` |
 | Greeting text and its test expectations | `internal/api/hello.go(_test.go)`, `internal/mcp/server.go(_test.go)`, `internal/server/server_test.go`, `internal/manifest/manifest_test.go`, `ui/src/HelloPage.tsx`, `ui/src/HelloAgentPanel.tsx(.test.tsx)` |
 | README (rewrite it for your plugin) | `README.md` |
@@ -71,9 +71,11 @@ curl -sI localhost:8080/ui/index.js                # the built ES module
 
 What you check here is the JSON, not the page: the page renders only inside the
 AInsel console, which loads the bundle through the hub proxy and puts the API at
-`/plugins/<id>/api/…`. Run on its own, the plugin has nothing at that prefix, the
-page's fetch fails and it shows its error state — expected, not a broken bundle
-([ui.md](ui.md)).
+`/api/v1/plugins/<id>/api/…`. Run on its own, the plugin has nothing at that
+prefix, the page's fetch fails and it shows its error state — expected, not a
+broken bundle ([ui.md](ui.md)). Standalone there is no hub either, so
+`/api/hello` answers with no `caller` and no `lastInvocation`: every route still
+answers without a hub in front of it.
 
 The MCP endpoint speaks streamable HTTP on `/mcp`;
 `internal/mcp/server_test.go` shows full request/response examples.
@@ -114,13 +116,36 @@ or approve them afterwards through AInsel's MCP server as an admin with
 
 Notes for a dev install:
 
-- Until AInsel trusts keyless signatures from GitHub Actions
-  ([issue #6](https://github.com/ainsel-project/ainsel-plugin-template/issues/6)),
-  a dev AInsel must run with its `plugins.requireSignature` setting turned
-  off, or the reconciler rejects the unsigned image.
-- Today the phase-1 reconciler fetches and validates the manifest and marks
-  the resource Ready. The page and slot appear in the console with phase 4/5
-  (proxy, console runtime) and the MCP tool in the tool list with phase 6.
+- Signed images are accepted, not rejected: AInsel verifies cosign keyless
+  signatures, and what it trusts is configured in AInsel's own values — leave
+  `plugins.requireSignature` at its default of `true` and name the workflow
+  identity that signs your releases:
+
+  ```yaml
+  plugins:
+    signing:
+      keyless:
+        - issuer: https://token.actions.githubusercontent.com
+          subjectRegExp: ^https://github.com/<org>/<repo>/\.github/workflows/release\.yml@refs/tags/v.*$
+  ```
+
+  Turning signature requirements off is a way to break an install, not a dev
+  setting — an unsigned image is what gets rejected, so release through the
+  template's workflow and trust the identity
+  ([release.md](release.md)).
+- `hub.url` (rendered into the pod's `HUB_URL`) is how the plugin reaches the
+  hub to answer a caller's question; it defaults to the hub's Service in
+  AInsel's namespace, where plugins are installed, and empty disables those
+  calls ([backend.md](backend.md)).
+- With no user behind a call there is no forwarded credential; the plugin mints
+  one for its own background identity, and that identity can only act for the
+  groups in `plugin.groupAccess` (`spec.groupAccess` on the `Plugin` resource).
+  Grant the smallest set, at install or later through AInsel's
+  `set_plugin_group_access` tool ([packaging.md](packaging.md)).
+- The page, the slot and the caller context work in the console today. The MCP
+  tool is not listed in AInsel's tool set yet — that is phase 6, and the tool
+  audience and plugin-shipped skills that come with it are still uncommitted:
+  [issue #9](https://github.com/ainsel-project/ainsel-plugin-template/issues/9).
 - The local development loop against a running dev AInsel (hot reload, what
   to expect at each step) is not a defined contract yet —
   [issue #5](https://github.com/ainsel-project/ainsel-plugin-template/issues/5).

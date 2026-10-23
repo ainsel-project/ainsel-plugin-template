@@ -8,7 +8,7 @@ run, in the order it pays off.
 - [ ] `ainsel-plugin.json` → `version` is the version you are about to tag
       (the hub shows it; `GET /api/hello` and the MCP endpoint report it).
 - [ ] The plugin id agrees everywhere: manifest `id` = `_helpers.tpl`
-      `pluginId` = `Chart.yaml` `name`, and matches `^[a-z][a-z0-9-]{1,30}$`.
+      `pluginId` = `Chart.yaml` `name`, and matches `^[a-z][a-z0-9-]{0,29}[a-z0-9]$`.
 - [ ] The two copies of the display name match: manifest `displayName` =
       `chart/templates/plugin.yaml` `displayName` (the `Plugin` CR is what the
       console lists before the plugin has been reached).
@@ -39,8 +39,12 @@ run, in the order it pays off.
       permissions/slots are rejected, so check after any edit.
 - [ ] `permissions` is still the smallest set that works; drop anything you
       stopped using. A widened set means re-approval by an admin.
-- [ ] The manifest `ui.slots` component names still match actual exports of
-      `ui/src/index.tsx`.
+- [ ] The manifest `ui.slots` component names and every `ui.pages[].component`
+      still match actual exports of `ui/src/index.tsx` — the console reads those
+      names off the module and a missing one is a failed render.
+- [ ] `plugin.groupAccess` is still the smallest set the plugin's background work
+      needs, and `hub.url` still points at the hub Service in the namespace
+      plugins are installed in.
 
 ## Release
 

@@ -62,9 +62,32 @@ cosign verify \
   <image>@<digest>
 ```
 
-AInsel's side of this — accepting keyless signatures from GitHub Actions as
-trusted, driven by its `plugins.requireSignature` setting — is phase 2 and not
-built yet, tracked as
-[issue #6](https://github.com/ainsel-project/ainsel-plugin-template/issues/6).
-Until then a dev AInsel runs with signature requirements off; the release
-pipeline signs anyway, so the day trust lands, releases are already signed.
+## Who trusts it
+
+The `cosign verify` above is one side; AInsel's side is configured, not
+hardcoded. The operator verifies the same keyless identity against a list of
+trusted issuers and subject patterns, in AInsel's own values — and
+`plugins.requireSignature` defaults to **true**, so a signed release is accepted
+and an unsigned one is rejected:
+
+```yaml
+plugins:
+  signing:
+    keyless:
+      - issuer: https://token.actions.githubusercontent.com
+        subjectRegExp: ^https://github.com/<org>/<repo>/\.github/workflows/release\.yml@refs/tags/v.*$
+```
+
+That regexp is the identity from step 2: this repo, this workflow, a tag
+starting `v`. Name your own org and repo in it, and keep it narrow — an issuer
+plus a loose pattern trusts every workflow in every repo that can reach that
+issuer. `plugins.signing.keys` is the alternative for a key you hold.
+
+`plugins.requireSignature: false` turns the check off entirely, which is why it
+is not a dev setting: with the default `true` and no identity named here, nothing
+verifies and no plugin becomes Ready — the fix is the block above, not the switch
+below it.
+
+Nothing on the release side changes for a target install: the pipeline signs from
+the first tag, and the identity it stamps is the one the values above name
+([getting-started.md](getting-started.md)).
