@@ -1,7 +1,6 @@
 // Vendored from github.com/ainsel-project/ainsel shared/api/plugin/manifest_test.go
-// (branch feat/plugin-system, commit b20eba1): the platform rules the manifest
-// above implements. Replace with the AInsel module once it is published — see
-// issue #7.
+// (branch main, commit cc0738c). Replace with the AInsel module once it is
+// published — see issue #7.
 
 package manifest
 

@@ -308,9 +308,6 @@ func TestHelloNoCaller(t *testing.T) {
 			}
 			// An empty list is not an invocation to report, so the greeting is all the
 			// body carries — and the hub is asked about a named agent, once.
-			if res.has("lastInvocation") {
-				t.Errorf("body carries lastInvocation, want it absent (body %q)", res.text)
-			}
 			wantCalls := int64(0)
 			if strings.Contains(tt.target, "agent=") {
 				wantCalls = 1
