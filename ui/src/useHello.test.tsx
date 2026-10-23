@@ -2,10 +2,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { useHello } from "./useHello";
+import type { HelloResponse } from "./api";
 
 // The hook fetches through the hub proxy path, so no request ever leaves the
 // test; each test decides whether that request answers, fails, or arrives late.
-function ok(body: { message: string; version: string }) {
+function ok(body: HelloResponse) {
   return { ok: true, json: async () => body };
 }
 
@@ -28,7 +29,7 @@ describe("useHello", () => {
       });
     });
     // Without an agent the request carries no query string.
-    expect(fetchMock).toHaveBeenCalledWith("/plugins/hello-world/api/hello");
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/plugins/hello-world/api/hello");
   });
 
   it("passes the agent as the `agent` query parameter", async () => {
@@ -40,7 +41,7 @@ describe("useHello", () => {
     await waitFor(() => {
       expect(result.current.status).toBe("ok");
     });
-    expect(fetchMock).toHaveBeenCalledWith("/plugins/hello-world/api/hello?agent=builder");
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/plugins/hello-world/api/hello?agent=builder");
   });
 
   it("reports a failed request as the error state", async () => {
@@ -84,8 +85,8 @@ describe("useHello", () => {
     rerender({ agent: "ops" });
     expect(result.current).toEqual({ status: "loading" });
     expect(pending.map((call) => call.url)).toEqual([
-      "/plugins/hello-world/api/hello?agent=builder",
-      "/plugins/hello-world/api/hello?agent=ops",
+      "/api/v1/plugins/hello-world/api/hello?agent=builder",
+      "/api/v1/plugins/hello-world/api/hello?agent=ops",
     ]);
 
     // The newest request answers first, then the superseded one arrives late.
