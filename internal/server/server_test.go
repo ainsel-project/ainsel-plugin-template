@@ -237,7 +237,8 @@ func TestServerMCPRoutesToHandler(t *testing.T) {
 // TestServerServesShippedSkill fetches the skill the shipped manifest declares,
 // the way the hub does: from this binary, at the declared path. A declaration the
 // binary does not answer registers a skill row with a stale body, so the
-// document, its media type and the hub's size cap are checked here too.
+// document, its media type and the hub's size cap are checked here too — and the
+// text itself, because it is the agent's contract for what the tool answers.
 func TestServerServesShippedSkill(t *testing.T) {
 	h := New(Config{
 		ManifestJSON: plugintemplate.ManifestJSON,
@@ -266,6 +267,36 @@ func TestServerServesShippedSkill(t *testing.T) {
 	// tool it is about.
 	if !strings.Contains(body, "`hello`") {
 		t.Errorf("body does not name the `hello` tool: %q", body)
+	}
+
+	// And it has to describe the answers the tool really gives: the skill is where an
+	// agent learns what comes back, so a skill naming an answer the tool does not give
+	// tells agents something is broken when nothing is. The strings below are what
+	// internal/mcp and internal/api answer — pinned by their own tests — with the
+	// varies-by-call part written as a placeholder, the way the platform's own skill
+	// documents spell theirs. Sentences are looked for with the line breaks folded
+	// out, because the document is wrapped for reading and an agent reads it whole:
+	// a rewrap is not a change to what a sentence says.
+	flat := strings.Join(strings.Fields(body), " ")
+	for _, want := range []struct {
+		what string
+		text string
+	}{
+		{"a name the caller passed", "`Hello, <name>!`"},
+		{"an agent's own call, named by its invocation", "`Hello from hello-world! (invocation <id>)`"},
+		{"a caller greeted by username", "`Hello, <username>!`"},
+		// The bare greeting is what the two above are told apart by, so the skill has
+		// to say what it means rather than leave an agent to guess a dropped header.
+		{"what the bare greeting means", "no usable invocation id"},
+		// A request with no credential is refused on the API rather than answered as
+		// the plugin's own identity — the one thing a question about the caller must
+		// never get.
+		{"a request with no credential", "401"},
+		{"the body of that refusal", "missing credential"},
+	} {
+		if !strings.Contains(flat, want.text) {
+			t.Errorf("body does not name the answer for %s (%s): %q", want.what, want.text, body)
+		}
 	}
 }
 

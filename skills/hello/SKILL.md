@@ -7,15 +7,22 @@ Call it when:
 
 - You want a greeting for a name. Pass `name`, and the answer is
   `Hello, <name>!` and nothing else.
-- You want to be greeted yourself. Leave `name` out and the answer is
-  `Hello, <your username>!`, taken from the caller the hub forwarded with your
-  call — which is also how you check that the credential arrived.
+- You want to check that your call reached the plugin. Leave `name` out and the
+  answer is `Hello from hello-world! (invocation <id>)`, naming the invocation
+  your runtime sent in `X-Ainsel-Invocation-Id` — that id coming back is what
+  confirms it arrived.
 
-An answer of `Hello from hello-world!` instead means no caller reached the
-plugin: nothing of yours was wrong, the request simply carried no
-`X-Ainsel-Credential`, so there was nobody to greet by name. A call that comes
-back as an error has the same cause — the runtime sent no credential — and it is
-not something another argument can fix.
+With `name` left out there are two other answers, and neither one is about you:
+`Hello, <username>!` goes to someone calling from the console, whose caller the
+hub forwarded with a username to greet. A bare `Hello from hello-world!` means no
+usable invocation id and no caller reached the plugin at all — an id your runtime
+did not send, or one it wrote in a shape the plugin cannot read, is no id. Neither
+answer is something another argument can change.
+
+The hub mints the credential your call carries, so a call through it is never
+turned away for lack of one. Asked of the plugin's API directly, a request with no
+`X-Ainsel-Credential` gets 401 `{"error":"missing credential"}` instead of a
+greeting: the plugin will not answer a question about the caller as itself.
 
 The greeting is the whole answer. The tool stores nothing, changes nothing, and
 calling it twice is harmless.
