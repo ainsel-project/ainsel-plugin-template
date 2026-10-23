@@ -27,4 +27,8 @@ spec:
   approvedPermissions:
     {{- toYaml . | nindent 4 }}
   {{- end }}
+  {{- with .Values.plugin.groupAccess }}
+  groupAccess:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
 {{- end }}

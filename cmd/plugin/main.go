@@ -15,6 +15,7 @@ import (
 	"time"
 
 	plugintemplate "github.com/ainsel-project/ainsel-plugin-template"
+	"github.com/ainsel-project/ainsel-plugin-template/internal/hub"
 	"github.com/ainsel-project/ainsel-plugin-template/internal/manifest"
 	"github.com/ainsel-project/ainsel-plugin-template/internal/mcp"
 	"github.com/ainsel-project/ainsel-plugin-template/internal/server"
@@ -65,6 +66,11 @@ func run() error {
 		port = "8080"
 	}
 
+	// Where the plugin reaches the hub to ask about the caller. In the cluster the
+	// chart sets it to the hub's Service; unset — a plugin run on its own — there is
+	// no hub to reach and the plugin answers what it can without one.
+	hubClient := hub.NewClient(os.Getenv("HUB_URL"))
+
 	srv := &http.Server{
 		Addr:              ":" + port,
 		ReadHeaderTimeout: readHeaderTimeout,
@@ -76,6 +82,7 @@ func run() error {
 			UI:           plugintemplate.UI(),
 			MCP:          mcp.NewHandler(m.Version),
 			Version:      m.Version,
+			Hub:          hubClient,
 		}),
 	}
 

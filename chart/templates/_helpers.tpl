@@ -45,10 +45,23 @@ helm.sh/chart: {{ .Chart.Name }}-{{ .Chart.Version | replace "+" "_" }}
 {{/*
 Selector labels. Kept free of the chart version so an upgrade never changes
 a selector, and used both by the Deployment and by the NetworkPolicy, which has
-to keep selecting the pods after a version bump.
+to keep selecting the pods after a version bump. The label AInsel selects plugin
+pods by is deliberately not here -- see hello-world.podLabels.
 */}}
 {{- define "hello-world.selectorLabels" -}}
 app.kubernetes.io/name: {{ include "hello-world.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 ainsel.dev/plugin: {{ include "hello-world.pluginId" . }}
+{{- end -}}
+
+{{/*
+Labels for the pods themselves: the common labels plus ainsel.io/plugin, which is
+what marks a pod as a plugin for AInsel. AInsel's own NetworkPolicy selects on it
+and admits the hub backend and the event-source-gateway operator to the service
+port, so a pod without the label gets no traffic at all. It is a pod label only:
+a selector cannot change once the Deployment exists.
+*/}}
+{{- define "hello-world.podLabels" -}}
+{{ include "hello-world.labels" . }}
+ainsel.io/plugin: "true"
 {{- end -}}

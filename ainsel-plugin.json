@@ -3,10 +3,10 @@
   "displayName": "Hello World",
   "version": "0.1.0",
   "description": "Example plugin: one page, one slot, one API route, one MCP tool.",
-  "pluginApi": "1.0",
+  "pluginApi": "1.1",
   "ui": {
     "entry": "/ui/index.js",
-    "pages": [{ "path": "/", "label": "Hello", "section": "Plugins", "icon": "hand" }],
+    "pages": [{ "path": "/", "label": "Hello", "section": "Plugins", "icon": "hand", "component": "HelloPage" }],
     "slots": { "agent.panel": "HelloAgentPanel" }
   },
   "api": { "basePath": "/api" },

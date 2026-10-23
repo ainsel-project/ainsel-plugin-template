@@ -9,8 +9,9 @@ export type HelloState =
   | { status: "error" }
   | { status: "ok"; data: HelloResponse };
 
-// useHello fetches GET /plugins/hello-world/api/hello — greeting the agent
-// named by `agent` when one is given — and reloads whenever that name changes.
+// useHello fetches GET /api/v1/plugins/hello-world/api/hello — greeting the
+// agent named by `agent` when one is given — and reloads whenever that name
+// changes.
 // A request that is superseded by a new one (or by unmount) can no longer
 // settle the state, so a slow answer for an old agent never overwrites the
 // current one.

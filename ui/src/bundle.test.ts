@@ -37,6 +37,29 @@ function bundle(): string {
   return readFileSync(bundlePath, "utf8");
 }
 
+// The specifiers the console's import map answers (global-constraints): the
+// bundle names them and never contains them. `react-dom/client` belongs with
+// `react-dom` — a two-level path that is not declared external gets its own
+// copy of the renderer, which is exactly the single-renderer rule breaking.
+const consoleSpecifiers = [
+  "react",
+  "react-dom",
+  "react-dom/client",
+  "react/jsx-runtime",
+  "@ainsel/plugin-sdk",
+];
+
+// The module specifiers of the built bundle: every `from "…"` it carries, plus
+// a bare side-effect `import "…"`. What the bundle imports is the observable
+// part of what it does not ship.
+function importSpecifiers(source: string): string[] {
+  const specifiers = [
+    ...source.matchAll(/\bfrom\s*["']([^"']+)["']/g),
+    ...source.matchAll(/\bimport\s*["']([^"']+)["']/g),
+  ];
+  return [...new Set(specifiers.map((match) => match[1]))];
+}
+
 // Whether the ES bundle exports `name`: either in a trailing
 // `export { ... }` statement (honouring `local as exported` renames) or
 // inline on the declaration itself.
@@ -78,12 +101,27 @@ describe("dist/index.js", () => {
     expect(hasExport(source, "HelloAgentPanel")).toBe(true);
   });
 
-  it("contains no React internals", () => {
-    // Markers of bundled React source or React's private internals; none of
-    // them may appear while react stays external.
+  it("names no console module beyond the five the import map answers", () => {
+    // A subpath of one of them (`react-dom/server`, `@ainsel/plugin-sdk/…`) is a
+    // module the console's import map has no entry for, so it would load a second
+    // copy of the renderer instead of the shared one.
+    for (const specifier of importSpecifiers(bundle())) {
+      expect(consoleSpecifiers).toContain(specifier);
+    }
+  });
+
+  it("contains no bundled copy of any of the five", () => {
+    // Markers of the modules' own source: production-bundle filenames, React's
+    // private internals objects, the renderer entry the console calls, and the
+    // SDK hook a bundled SDK would define. None may appear while the five stay
+    // external — including @ainsel/plugin-sdk, which the UI does not import yet
+    // (issue #2) and so must not contain either.
     const source = bundle();
     expect(source).not.toContain("react.production");
+    expect(source).not.toContain("react-dom.production");
     expect(source).not.toContain("__CLIENT_INTERNALS_DO_NOT_USE");
     expect(source).not.toContain("__SECRET_INTERNALS");
+    expect(source).not.toContain("createRoot");
+    expect(source).not.toContain("usePluginContext");
   });
 });

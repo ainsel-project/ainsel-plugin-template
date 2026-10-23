@@ -3,8 +3,10 @@ import react from "@vitejs/plugin-react";
 
 // The console loads this bundle as an ES module and provides React and the
 // AInsel SDK itself, so those stay external (global-constraints: the UI bundle
-// must not include them). One file, one entry: dist/index.js exports the page
-// and the slot components named by the manifest.
+// must not include them) — all five specifiers its import map answers, from
+// `react` to `@ainsel/plugin-sdk`, including the two-level `react-dom/client`,
+// which would otherwise pull in a second renderer. One file, one entry:
+// dist/index.js exports the page and the slot components named by the manifest.
 export default defineConfig({
   plugins: [react()],
   build: {
@@ -19,7 +21,13 @@ export default defineConfig({
       fileName: () => "index.js",
     },
     rollupOptions: {
-      external: ["react", "react-dom", "react/jsx-runtime", "@ainsel/plugin-sdk"],
+      external: [
+        "react",
+        "react-dom",
+        "react-dom/client",
+        "react/jsx-runtime",
+        "@ainsel/plugin-sdk",
+      ],
     },
   },
   test: {

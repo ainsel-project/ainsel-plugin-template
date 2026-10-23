@@ -13,8 +13,8 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
 │                             and of ui/dist (exposed as ManifestJSON / UI())
 ├── cmd/plugin/main.go        startup: parse+validate the embedded manifest, check
 │                             its paths against the mounts, read $PORT (8080
-│                             default), serve with request timeouts, shut down
-│                             gracefully
+│                             default) and $HUB_URL (empty = no hub), serve with
+│                             request timeouts, shut down gracefully
 ├── internal/
 │   ├── server/server.go      the one mux: GET /ainsel-plugin.json (body as-is),
 │   │                         GET /healthz, GET /ui/* (no directory listing),
@@ -24,11 +24,18 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
 │   ├── server/manifest_routes.go
 │   │                         CheckManifestRoutes: the manifest's api.basePath,
 │   │                         mcp.path and ui.entry must be the paths above
-│   ├── api/hello.go          GET /api/hello — {message, version}; ?agent=<name>
-│   │                         → "Hello, <name>!"; hello_test.go covers it
+│   ├── api/hello.go          GET /api/hello — {message, version} plus caller and
+│   │                         lastInvocation when there is a caller to report;
+│   │                         ?agent=<name> → "Hello, <name>!"; hello_test.go covers it
+│   ├── hub/caller.go         the caller the hub forwards in X-Ainsel-Context:
+│   │                         decode (a bad value is "no caller", never an error),
+│   │                         plus the credential header and the context staging
+│   │                         the MCP transport uses
+│   ├── hub/client.go         calls the hub with the request's credential at
+│   │                         $HUB_URL; no client at all when HUB_URL is empty
 │   ├── mcp/server.go         the MCP endpoint: mcp-go server named by the
 │   │                         pluginName const, tool `hello` (annotated read-only),
-│   │                         streamable HTTP, stateless
+│   │                         streamable HTTP, stateless, caller read off the request
 │   └── manifest/manifest.go  the AInsel manifest schema, parser and vocabularies
 │                             (vendored from AInsel shared/api/plugin — issue #7);
 │                             manifest_test.go pins the shipped manifest
@@ -36,11 +43,12 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
 │   ├── package.json          pnpm package `hello-world-ui`; react/react-dom are
 │   │                         peer deps
 │   ├── vite.config.ts        library build: one ES file dist/index.js, unminified;
-│   │                         react, react-dom, react/jsx-runtime,
-│   │                         @ainsel/plugin-sdk external
+│   │                         all five import-map specifiers external: react,
+│   │                         react-dom, react-dom/client, react/jsx-runtime,
+│   │                         @ainsel/plugin-sdk
 │   ├── src/index.tsx         the module the console imports: exports HelloPage
 │   │                         and HelloAgentPanel (components only, no side effects)
-│   ├── src/api.ts            fetchHello → GET /plugins/hello-world/api/hello
+│   ├── src/api.ts            fetchHello → GET /api/v1/plugins/hello-world/api/hello
 │   ├── src/useHello.ts       loading/error/ok state for the fetch, reloads on
 │   │                         agent change, ignores superseded responses
 │   ├── src/HelloPage.tsx     the manifest's page "/"
@@ -52,8 +60,8 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
 ├── chart/
 │   ├── Chart.yaml            name = plugin id
 │   ├── values.yaml           image.repository, required image.digest, service.port,
-│   │                         plugin.{create,disabled,approvedPermissions},
-│   │                         networkPolicy.{enabled,hubPodSelector}, resources
+│   │                         hub.url, plugin.{create,disabled,approvedPermissions,
+│   │                         groupAccess}, networkPolicy.{enabled,allowFrom}, resources
 │   ├── templates/            _helpers.tpl (pluginId, names, labels),
 │   │                         deployment.yaml, service.yaml, networkpolicy.yaml,
 │   │                         plugin.yaml (the ainsel.dev/v1alpha1 Plugin CR)
@@ -80,8 +88,11 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
   manifest, so a rename on one side only means a plugin that is Ready and
   unreachable) — and takes its version from it, so the manifest,
   `GET /api/hello` and the MCP endpoint always report the same one.
-- **Handlers are plain `http.Handler`s.** Nothing under `internal/api` knows
-  the hub exists; the same code runs standalone and behind the hub proxy.
+- **Handlers stay hub-agnostic.** Nothing under `internal/api` assumes a hub is
+  in front of it: the same code runs standalone and behind the hub proxy,
+  because the hub's headers are read as optional input (`hub.CallerFromRequest`
+  says whether there was a caller) and the hub client is nil when `HUB_URL` is
+  empty. A route that cannot answer without a hub is a bug in this template.
 - **The vendored manifest package** is here only because AInsel is not
   published as a Go module yet. Its header names the exact commit it came
   from; swapping it for the real import is
@@ -89,12 +100,18 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
 
 ## What is deliberately not in the tree
 
-- **`internal/hub/`** — the design's standard shape includes a hub API client
-  that uses the scoped credential of each request. The credential format and
-  forwarded headers are undefined, so the package does not exist here:
-  [issue #1](https://github.com/ainsel-project/ainsel-plugin-template/issues/1).
-- **SDK usage in the UI** — `@ainsel/plugin-sdk` is external and untouched,
-  because how the console shares it is undefined:
+- **SDK usage in the UI** — `@ainsel/plugin-sdk` is external and untouched.
+  The console does resolve that specifier for plugin modules, but the package
+  is not published anywhere a plugin project can install it from, so the
+  template cannot import or type-check against it:
   [issue #2](https://github.com/ainsel-project/ainsel-plugin-template/issues/2).
+- **A background-credential client** — the hub will mint one for work with no
+  user behind the call, from the plugin's own pod; the hello-world has no
+  background work, so `internal/hub/` only carries the per-request client
+  ([backend.md](backend.md)).
+- **MCP tool aggregation** — the endpoint and the tool exist; listing them in
+  AInsel's tool set, the tool audience and plugin-shipped skills are AInsel
+  phase 6 and not defined yet:
+  [issue #9](https://github.com/ainsel-project/ainsel-plugin-template/issues/9).
 
 The full list of such gaps is [open-contracts.md](open-contracts.md).

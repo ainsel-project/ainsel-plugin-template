@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/base64"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -9,6 +10,7 @@ import (
 	"testing/fstest"
 
 	plugintemplate "github.com/ainsel-project/ainsel-plugin-template"
+	"github.com/ainsel-project/ainsel-plugin-template/internal/hub"
 )
 
 // testUI is a UI bundle with two assets — one at the root and one in a
@@ -197,5 +199,40 @@ func TestServerWithoutUI(t *testing.T) {
 	h.ServeHTTP(rec, req)
 	if rec.Result().StatusCode != http.StatusNotFound {
 		t.Errorf("status for /ui/index.js = %d, want %d", rec.Result().StatusCode, http.StatusNotFound)
+	}
+}
+
+// TestServerHelloUsesHub checks the wiring from the config to the route: the hub
+// the server is built with is the one the API calls, so a plugin that configures a
+// hub actually gets the invocation it asked for. Without the hub the same route
+// answers on its own, which is what the plain /api/hello case above covers.
+func TestServerHelloUsesHub(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"invocations":[{"id":"inv-1","agentName":"ops","status":"success","startTime":"2026-05-20T10:00:00Z"}]}`))
+	}))
+	t.Cleanup(backend.Close)
+
+	h := New(Config{
+		ManifestJSON: plugintemplate.ManifestJSON,
+		Version:      "0.1.0",
+		Hub:          hub.NewClient(backend.URL),
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/hello?agent=ops", nil)
+	req.Header.Set("X-Ainsel-Credential", "ainselp_scoped")
+	req.Header.Set("X-Ainsel-Context", base64.RawURLEncoding.EncodeToString(
+		[]byte(`{"username":"alice","groups":[]}`)))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	res := rec.Result()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %q)", res.StatusCode, rec.Body.String())
+	}
+	for _, want := range []string{`"lastInvocation"`, `"inv-1"`, `"caller"`} {
+		if !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("body %q does not carry %s", rec.Body.String(), want)
+		}
 	}
 }

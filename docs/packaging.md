@@ -13,14 +13,18 @@ image:
   digest: ""            # required — the chart refuses to render without it
 service:
   port: 8080
+hub:
+  url: http://hub-backend:8080   # $HUB_URL in the pod; empty = hub calls off
 plugin:
   create: true          # render the Plugin CR; set false if GitOps owns it
   disabled: false
   approvedPermissions: []   # grant at install instead of admin approval
+  groupAccess: []       # groups the background identity may act for
 networkPolicy:
   enabled: true
-  hubPodSelector:
-    app.kubernetes.io/name: ainsel-hub-backend
+  allowFrom:          # pods allowed onto the service port
+    - app.kubernetes.io/component: hub-backend
+    - app.kubernetes.io/component: k8s-event-source-gateway-operator
 ```
 
 ## Digest pinning: the chart's one hard rule
@@ -44,16 +48,33 @@ tag could be repointed after signing. So deployments always name
 - **Deployment** — image `{{ repository }}@{{ digest }}`, `PORT` and the
   container port both rendered from `.Values.service.port` — the same value the
   Service and the NetworkPolicy use, so nothing drifts when the port is
-  overridden; liveness and readiness probe `/healthz`; `runAsNonRoot`,
-  `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`,
-  `seccompProfile: RuntimeDefault`, all capabilities dropped — the distroless
-  image writes nothing, so it runs strict. One replica; raise it per install.
+  overridden; `HUB_URL` from `hub.url` — the address the plugin calls the hub
+  back on ([backend.md](backend.md)); liveness and readiness probe `/healthz`;
+  `runAsNonRoot`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation:
+  false`, `seccompProfile: RuntimeDefault`, all capabilities dropped — the
+  distroless image writes nothing, so it runs strict. One replica; raise it per
+  install.
+
+  The pod template carries **`ainsel.io/plugin: "true"`**, the label AInsel
+  selects plugin pods by — its own NetworkPolicy admits the hub and its operator
+  to pods with that label, so a pod without it gets no traffic at all. It is a
+  pod label only, never a selector label: a Deployment's selector cannot change
+  after it exists, so a label that a platform policy matches has to stay out of
+  it.
 - **Service** — the port the `Plugin` resource names in `spec.service`.
-- **NetworkPolicy** — ingress only from pods matching `networkPolicy.hubPodSelector`,
-  only on the service port. The rule it encodes: *the hub is the plugin's only
-  client.* The browser and agents reach the plugin through the hub proxy; any
-  other pod talking to the plugin directly would bypass the hub's
-  authentication, permission checks and group filtering. Default-deny the rest.
+- **NetworkPolicy** — ingress only from pods matching one of the
+  `networkPolicy.allowFrom` label sets, only on the service port. The two
+  defaults are the label sets AInsel uses to reach a plugin: the hub backend
+  (`app.kubernetes.io/component: hub-backend`), through which every browser and
+  agent request arrives, and the event-gateway operator
+  (`app.kubernetes.io/component: k8s-event-source-gateway-operator`), which
+  fetches `/ainsel-plugin.json` from the pod directly — deny it and the plugin
+  never becomes Ready. Each entry renders as its own peer, because peers are
+  OR'd and merging them would AND the labels and admit neither. The rule they
+  encode: *the hub is the plugin's only client*. The browser and agents reach
+  the plugin through the hub proxy; any other pod talking to the plugin directly
+  would bypass the hub's authentication, permission checks and group filtering.
+  Default-deny the rest.
 - **Plugin resource** (`ainsel.dev/v1alpha1`) — the registration:
 
   ```yaml
@@ -69,6 +90,7 @@ tag could be repointed after signing. So deployments always name
       digest: sha256:…       # required
     disabled: false
     approvedPermissions: []  # omitted when empty
+    groupAccess: []          # omitted when empty
   ```
 
   `metadata.name` must be the manifest `id` — AInsel keys a plugin by its id
@@ -77,11 +99,14 @@ tag could be repointed after signing. So deployments always name
   renaming the plugin means renaming it in both places
   ([getting-started.md](getting-started.md)).
 
-  The CR also supports optional `spec.groupAccess` — which groups the plugin's
-  background service identity (no user behind the call) may read. The chart
-  leaves it off; an admin grants it, e.g. with AInsel's
-  `set_plugin_group_access` tool. Platform-admin bypass never applies to a
-  plugin identity.
+  `spec.groupAccess` (`plugin.groupAccess`) is which group ids the plugin's
+  **background** identity — the one with no user behind the call — may act for.
+  It is the only way that identity gets a group at all: the credential the hub
+  mints for it carries exactly these groups, and nothing an admin never granted.
+  Leave it empty and grant it per install when there is background work to do —
+  at install with `--set plugin.groupAccess[0]=<group-id>`, or later with AInsel's
+  `set_plugin_group_access` tool. Platform-admin bypass never applies to a plugin
+  identity.
 
 ## Testing the chart
 
@@ -89,12 +114,21 @@ tag could be repointed after signing. So deployments always name
 make chart-lint   # bash chart/tests/render_test.sh
 ```
 
-It pins that the render fails without a digest, that with `--set
-image.digest=sha256:abc` it produces the `Plugin` named `hello-world` with
-that digest and the image `…@sha256:abc`, and that the names agree across the
-objects (`spec.service.name` is the Service that exists). Add a case whenever
-you add a value — the names in this chart have exactly one chance to be
-consistent.
+It pins that the render fails without a digest, and that with one it produces
+the `Plugin` named `hello-world` with that digest and the image pinned to it:
+
+```bash
+helm template t ./chart --set \
+  image.digest=sha256:7f3c1a9e4b2d856f0a1c3e5d7b9f13579ace02468bdf13579ace02468bdf1357
+```
+
+The digest in the test is a real-length one on purpose: the `Plugin` CRD's
+pattern is `^sha256:[a-f0-9]{64}$`, so a short stub renders a resource the API
+server would refuse — and a render test that passes on a resource that cannot be
+created proves nothing.
+
+Add a case whenever you add a value — the names in this chart have exactly one
+chance to be consistent.
 
 ## Install
 

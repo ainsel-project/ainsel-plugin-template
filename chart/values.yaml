@@ -8,10 +8,18 @@ image:
   digest: ""
 
 service:
-  # The only port number in the chart: the container port, the $PORT the binary
+  # The only port this chart owns: the container port, the $PORT the binary
   # reads, the Service port and the NetworkPolicy's allowed port all render from
-  # here (pinned by chart/tests/render_test.sh).
+  # here (pinned by chart/tests/render_test.sh). The hub's port is a different
+  # one and lives in hub.url.
   port: 8080
+
+hub:
+  # Where the plugin reaches the hub, rendered as the container's $HUB_URL. The
+  # hub's Service name and port in AInsel's own namespace, which is where plugins
+  # are installed. Empty leaves hub calls disabled, so the plugin still runs
+  # standalone.
+  url: http://hub-backend:8080
 
 plugin:
   # create renders the ainsel.dev/v1alpha1 Plugin resource that registers this
@@ -22,13 +30,21 @@ plugin:
   # Permissions from the closed vocabulary the plugin is granted without an
   # admin approving each one. Empty means the list is left off the resource.
   approvedPermissions: []
+  # Group ids whose background identity the plugin may act for, when there is no
+  # user behind the call. Empty means the list is left off the resource; an admin
+  # grants it later too, e.g. with AInsel's set_plugin_group_access tool.
+  groupAccess: []
 
 networkPolicy:
   enabled: true
-  # Only the hub talks to a plugin: the browser and agents reach it through the
-  # hub proxy, never directly.
-  hubPodSelector:
-    app.kubernetes.io/name: ainsel-hub-backend
+  # Who may reach the plugin's service port. Nothing else talks to a plugin
+  # directly: the browser and agents go through the hub proxy, and a pod that
+  # reached the plugin on its own would bypass the hub's authentication, the
+  # permission checks and the group filtering. These are the two label sets
+  # AInsel admits to plugin pods; each entry is one podSelector peer.
+  allowFrom:
+    - app.kubernetes.io/component: hub-backend
+    - app.kubernetes.io/component: k8s-event-source-gateway-operator
 
 resources:
   requests:

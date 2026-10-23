@@ -22,15 +22,18 @@ is one endpoint of its own.
   table). Only the *version* comes from the parsed manifest, so a client sees
   the same version here as in the manifest and the API.
 
-## Naming: AInsel prefixes your tools
+## Naming: the plugin id prefixes your tools
 
-AInsel lists each plugin's tools with the plugin id as a prefix, so names from
+Each plugin's tools are qualified with the plugin id as a prefix, so names from
 different plugins cannot collide:
 
 ```
 your tool:  hello          (plugin id: hello-world)
 in AInsel:  hello-world_hello
 ```
+
+The naming is the contract; the tool list that applies it is phase 6
+([issue #9](https://github.com/ainsel-project/ainsel-plugin-template/issues/9)).
 
 That is a second reason the `id` must be a short, stable slug
 ([manifest.md](manifest.md)). Write the qualified name into the tool
@@ -60,24 +63,24 @@ presented as destructive. `internal/mcp/server_test.go` pins all four.
 
 ## How AInsel uses it
 
-- **Aggregation (phase 6):** AInsel's MCP server lists each enabled plugin's
-  tools alongside its own; calls are forwarded to the plugin with the same
-  scoped credential as backend calls, so the plugin's permission grants and
-  the audit log apply. Tools appear when the plugin is ready and drop out when
-  it is disabled or unreachable — an unreachable plugin never makes
-  `tools/list` fail.
-- **AInsel's own agents:** the controller registers each enabled plugin's MCP
-  endpoint in the `mcp_servers` registry (`ManagedBy = "plugin"`, read-only,
-  removed with the plugin) so agent images can attach it. The registered URL is
-  the hub proxy (`/plugins/<id>/mcp`), not the pod, so agents pass the same
-  permission checks and audit as users — there the credential represents
-  *the agent ∩ the plugin's grants*.
+**Not yet.** The endpoint here is complete and testable today; AInsel does not
+aggregate plugin tools into its own MCP server yet, and the manifest fields that
+would scope them — a per-tool audience, and skills a plugin ships — are not
+committed in AInsel either. That whole area is AInsel phase 6, tracked as
+[issue #9](https://github.com/ainsel-project/ainsel-plugin-template/issues/9);
+until it lands nothing lists `hello-world_hello`, and no AInsel agent calls
+`/mcp` on your behalf.
 
-None of that aggregation exists yet (phase 6); the endpoint here is complete
-and testable today. What is not defined is what the plugin *learns* about the
-caller from the forwarded credential — same
-[issue #1](https://github.com/ainsel-project/ainsel-plugin-template/issues/1)
-as the backend's hub callback.
+What the hub proxy does provide is the mount: a request to
+`/api/v1/plugins/<id>/mcp` reaches `mcp.path` with the same stripped-and-rebuilt
+headers as an `api` request — credential and caller context included when there
+is a user behind the call ([backend.md](backend.md)). The transport, the auth and
+the path are real today; only the registry in front of them is missing.
+
+What the tool does with the caller it is handed is defined: the hub leaves
+`X-Ainsel-Context` on the request, the streamable-HTTP transport stages it on the
+tool call's context, and `hello` greets that caller by name when no agent is
+named. A caller the plugin cannot decode is no caller, not a failed call.
 
 ## Testing it locally
 
