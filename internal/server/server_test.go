@@ -38,6 +38,7 @@ func TestServerRoutes(t *testing.T) {
 		// Fields with a want* of "" leave that part unchecked.
 		method       string
 		target       string
+		header       http.Header // what the hub would have left on the request
 		wantStatus   int
 		wantBody     string // exact body, for the bytes served as-is
 		wantContains string // substring of the body, for everything else
@@ -68,8 +69,19 @@ func TestServerRoutes(t *testing.T) {
 			name:         "hello api",
 			method:       http.MethodGet,
 			target:       "/api/hello",
+			header:       http.Header{"X-Ainsel-Credential": {"ainselp_scoped"}},
 			wantStatus:   http.StatusOK,
 			wantContains: "Hello from hello-world!",
+			wantType:     "application/json",
+		},
+		{
+			// The route the console reaches always carries the hub's credential; a
+			// request without one is refused rather than answered as the plugin.
+			name:         "hello api without a credential",
+			method:       http.MethodGet,
+			target:       "/api/hello",
+			wantStatus:   http.StatusUnauthorized,
+			wantContains: `{"error":"missing credential"}`,
 			wantType:     "application/json",
 		},
 		{
@@ -169,6 +181,11 @@ func TestServerRoutes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(tt.method, tt.target, nil)
+			for name, values := range tt.header {
+				for _, v := range values {
+					req.Header.Add(name, v)
+				}
+			}
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
 
@@ -283,8 +300,8 @@ func TestServerWithoutUI(t *testing.T) {
 
 // TestServerHelloUsesHub checks the wiring from the config to the route: the hub
 // the server is built with is the one the API calls, so a plugin that configures a
-// hub actually gets the invocation it asked for. Without the hub the same route
-// answers on its own, which is what the plain /api/hello case above covers.
+// hub actually gets the invocation it asked for. The request is the one the hub
+// proxies: a credential to answer as, and the caller's context.
 func TestServerHelloUsesHub(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

@@ -30,9 +30,12 @@ func NewHandler(version string) http.Handler {
 	s := mcpserver.NewMCPServer(pluginName, version, mcpserver.WithToolCapabilities(false))
 
 	s.AddTool(mcp.NewTool("hello",
-		// The console lists tools under the qualified name, so the description
-		// says it: a reader copying a call needs hello-world_hello, not hello.
-		mcp.WithDescription("Greet the caller, or the agent named by name. AInsel exposes this tool as hello-world_hello."),
+		// The name a caller types depends on who they are: an operator reaches this
+		// tool through AInsel's MCP server as `hello_world_hello`, an agent through
+		// the hub's registry row as plain `hello`. One description serves both, so it
+		// names no prefix — the qualified form an operator copied would be a wrong
+		// name for an agent, and the bare one the other way round.
+		mcp.WithDescription("Greet the caller, or the agent named by name."),
 		mcp.WithString("name", mcp.Description("Agent to greet. Omit it to be greeted by the plugin itself.")),
 		// The hints are stated rather than left to the defaults, which read as
 		// destructive: a client deciding whether to ask before calling treats an
@@ -47,18 +50,21 @@ func NewHandler(version string) http.Handler {
 
 	return mcpserver.NewStreamableHTTPServer(s,
 		mcpserver.WithStateLess(true),
-		// The hub leaves the caller's context on the request it proxies, and the
-		// transport builds a tool call's context from that request — so the caller
-		// rides along to the tool and gets greeted by name. Reading the header is
-		// all this does: a value that cannot be decoded leaves the context as it
-		// came, because a caller must not lose a tool call over a header the hub
-		// wrote.
+		// The hub leaves the caller's context and the invocation id on the request it
+		// proxies, and the transport builds a tool call's context from that request —
+		// so both ride along to the tool, where only a context is handed over. Reading
+		// the headers is all this does: a value that cannot be used leaves the context
+		// as it came, because a caller must not lose a tool call over a header the hub
+		// wrote. A user's call has a caller and no invocation; an agent's has the
+		// invocation and no caller.
 		mcpserver.WithHTTPContextFunc(func(ctx context.Context, r *http.Request) context.Context {
-			caller, ok := hub.CallerFromRequest(r)
-			if !ok {
-				return ctx
+			if caller, ok := hub.CallerFromRequest(r); ok {
+				ctx = hub.WithCaller(ctx, caller)
 			}
-			return hub.WithCaller(ctx, caller)
+			if id := hub.InvocationIDFromRequest(r); id != "" {
+				ctx = hub.WithInvocationID(ctx, id)
+			}
+			return ctx
 		}),
 	)
 }
@@ -72,14 +78,26 @@ func hello(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, e
 	// string falls back too, rather than failing the call over a type. An empty
 	// string is no name either, so it is folded into the same case.
 	name := req.GetString("name", "")
-	if name == "" {
-		// With nothing named, the caller is who to greet — when there is one and
-		// they have a name. A plugin reached without going through the hub has no
-		// caller at all, and greets itself.
-		if caller, ok := hub.CallerFromContext(ctx); ok && caller.Username != "" {
-			return mcp.NewToolResultText("Hello, " + caller.Username + "!"), nil
-		}
-		return mcp.NewToolResultText("Hello from hello-world!"), nil
+	if name != "" {
+		return mcp.NewToolResultText("Hello, " + name + "!"), nil
 	}
-	return mcp.NewToolResultText("Hello, " + name + "!"), nil
+
+	// With nothing named, the caller is who to greet — when there is one and they
+	// have a name.
+	if caller, ok := hub.CallerFromContext(ctx); ok && caller.Username != "" {
+		return mcp.NewToolResultText("Hello, " + caller.Username + "!"), nil
+	}
+
+	// Nothing named and no user to greet: this is a call the hub made for an agent,
+	// whose request carries the invocation it belongs to rather than a username. That
+	// id is the only thing to identify the call by, and naming it back is what tells
+	// the caller the header arrived — a greeting that only says where it came from
+	// cannot tell a header that was dropped from one the runtime never sent.
+	if id := hub.InvocationIDFromContext(ctx); id != "" {
+		return mcp.NewToolResultText("Hello from hello-world! (invocation " + id + ")"), nil
+	}
+
+	// Neither: a plugin reached without going through the hub has no caller and no
+	// invocation, and greets itself.
+	return mcp.NewToolResultText("Hello from hello-world!"), nil
 }

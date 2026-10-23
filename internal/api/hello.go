@@ -1,8 +1,10 @@
 // Package api holds the plugin's backend HTTP handlers — the routes declared
 // by `api.basePath` in the manifest. The console reaches them only through the
-// AInsel hub proxy (which mounts them under /api/v1/plugins/<id>/api), but they are plain
-// handlers with no hub-specific assumptions, so they run unchanged when the
-// plugin is started on its own.
+// AInsel hub proxy (which mounts them under /api/v1/plugins/<id>/api), but they are
+// plain handlers with no hub-specific assumptions, so they run unchanged when the
+// plugin is started on its own. What they do assume is the caller: a request the hub
+// minted no credential for is answered with 401 rather than with the plugin's own
+// identity, which is the one thing a question about the caller must never get.
 package api
 
 import (
@@ -24,8 +26,8 @@ type HelloResponse struct {
 	Caller *HelloCaller `json:"caller,omitempty"`
 
 	// LastInvocation is the most recent run of the agent that was greeted. It is
-	// absent when there was no agent to look up, no credential to look up as, no
-	// hub to ask, or nothing the caller is allowed to see.
+	// absent when there was no agent to look up, no hub to ask, or nothing the caller
+	// is allowed to see.
 	LastInvocation *hub.Invocation `json:"lastInvocation,omitempty"`
 }
 
@@ -51,10 +53,20 @@ type errorResponse struct {
 // about the named agent; nil means there is no hub to ask, and the greeting is all
 // there is.
 //
+// A request has to carry the credential the hub minted for the caller. One that does
+// not — a curl against a plugin run on its own, or a caller who slipped past the
+// proxy — is a 401: there is nobody to greet, and the plugin does not greet as itself.
+//
 // The handler accepts any method; the route pattern it is mounted on
 // ("GET /api/hello" in internal/server) is what answers other methods with 405.
 func Hello(version string, client *hub.Client) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		credential := hub.CredentialFromRequest(r)
+		if credential == "" {
+			missingCredential(w)
+			return
+		}
+
 		caller, hasCaller := hub.CallerFromRequest(r)
 		agent := r.URL.Query().Get("agent")
 
@@ -80,27 +92,25 @@ func Hello(version string, client *hub.Client) http.HandlerFunc {
 			res.Caller = &HelloCaller{Username: caller.Username, Groups: groups}
 		}
 
-		// The lookup happens only when all three of its parts are there: an agent
-		// to look up, a credential to look up as, and a hub to ask. Without any
-		// one of them there is nothing to report, and that is a plain greeting
-		// rather than a failure.
+		// The lookup happens when both of its parts are there: an agent to look up
+		// and a hub to ask. The credential to ask with is already guaranteed — a
+		// request without it never reached this line. Without the other two there is
+		// nothing to report, and that is a plain greeting rather than a failure.
 		if agent != "" && client != nil {
-			if credential := hub.CredentialFromRequest(r); credential != "" {
-				invocation, err := client.LastInvocation(r.Context(), credential, agent)
-				switch {
-				case err == nil:
-					res.LastInvocation = invocation
-				case hubMayNotSee(err):
-					// The hub answered properly and the answer is "not yours" or
-					// "not there": the invocation is left out and the greeting
-					// stands, because the caller asked for a greeting and got one.
-				default:
-					// Anything else is a hub the plugin cannot get a reply out of,
-					// and the console should hear that rather than get a greeting
-					// that quietly left something out.
-					hubUnavailable(w, err)
-					return
-				}
+			invocation, err := client.LastInvocation(r.Context(), credential, agent)
+			switch {
+			case err == nil:
+				res.LastInvocation = invocation
+			case hubMayNotSee(err):
+				// The hub answered properly and the answer is "not yours" or
+				// "not there": the invocation is left out and the greeting
+				// stands, because the caller asked for a greeting and got one.
+			default:
+				// Anything else is a hub the plugin cannot get a reply out of,
+				// and the console should hear that rather than get a greeting
+				// that quietly left something out.
+				hubUnavailable(w, err)
+				return
 			}
 		}
 
@@ -111,6 +121,18 @@ func Hello(version string, client *hub.Client) http.HandlerFunc {
 			return
 		}
 	}
+}
+
+// missingCredential answers for a request the hub minted no credential for. There is
+// no caller behind it, so there is nobody to greet and nothing to answer a question
+// about the caller with — and the plugin's own identity is the answer that would read
+// like a caller was there. The same body and status the platform's guide asks for.
+func missingCredential(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusUnauthorized)
+	// The status line is written, so an encode failure here has the client gone as
+	// its usual cause.
+	_ = json.NewEncoder(w).Encode(errorResponse{Error: "missing credential"})
 }
 
 // hubMayNotSee reports whether an error from the hub means the caller simply
