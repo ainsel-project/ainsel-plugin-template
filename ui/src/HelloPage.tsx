@@ -3,10 +3,11 @@ import type { HelloCaller, HelloGroup } from "./api";
 
 // HelloPage is the manifest's page "/" ("Hello"), named there by
 // `ui.pages[0].component`. It shows the greeting of one backend call, in plain
-// markup and plain text: no console primitives and no SDK are used, because how
-// the console shares them with plugin bundles is not defined yet (open issue,
-// label `blocked-on-ainsel`). The caller and their groups come from the reply
-// rather than from an SDK context, so they need nothing the console has to give.
+// markup and plain text: no console primitives and no SDK are used, because the
+// console provides `@ainsel/plugin-sdk` at runtime but the package cannot be
+// installed outside the AInsel repo yet (issue #2). The caller and their groups
+// come from the reply rather than from an SDK context, so they need nothing the
+// console has to give.
 export function HelloPage() {
   const state = useHello();
 
