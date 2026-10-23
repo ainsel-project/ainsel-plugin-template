@@ -23,7 +23,7 @@ skill ids, and the prefix of your operator tool names).
 | Chart render-test expectations | `chart/tests/render_test.sh` |
 | Go module path | `go.mod` → `module`, and the import paths in `assets.go`, `cmd/plugin/main.go` and every file under `internal/` |
 | MCP server identity | `internal/mcp/server.go` → the `pluginName` constant |
-| UI API base path | `ui/src/api.ts` → `/api/v1/plugins/hello-world/api/hello`, the same path in the `ui/src/useHello.ts` comment, and the paths asserted in `ui/src/useHello.test.tsx` and `ui/src/HelloAgentPanel.test.tsx` |
+| UI API path | `ui/src/testing/sdk.tsx` → the mounted path `/api/v1/plugins/hello-world/api/hello` in a comment; the code and the paths asserted in `ui/src/useHello.test.tsx` name only the relative `/hello`, since the console's client supplies the prefix |
 | UI package name | `ui/package.json` → `name` |
 | Greeting text and its test expectations | `internal/api/hello.go(_test.go)`, `internal/mcp/server.go(_test.go)`, `internal/server/server_test.go`, `internal/manifest/manifest_test.go`, `ui/src/HelloPage.tsx`, `ui/src/HelloAgentPanel.tsx(.test.tsx)` |
 | README (rewrite it for your plugin) | `README.md` |
@@ -170,7 +170,8 @@ at install — the command above with one more `--set`:
 
 or approve them afterwards through AInsel's MCP server as an admin with
 `approve_plugin_permissions`. A widened set on upgrade leaves the plugin
-disabled until it is re-approved.
+not-Ready (`PermissionsPending`) until the new set is re-approved — approval is
+all-or-nothing against what the manifest declares now.
 
 **5. Watch it go Ready.** The event-gateway operator fetches
 `GET /ainsel-plugin.json` from a verified endpoint every 60 s and puts the whole

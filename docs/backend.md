@@ -195,7 +195,7 @@ A route you may reach but lack the permission for is a
 `403 {"error":"plugin lacks permission <perm>"}`; a route outside the table is a
 `403 {"error":"route not available to plugin credentials"}`, and a path that
 `path.Clean` would rewrite (`..`, `.`, `//`) is not in the table at all. Every
-non-GET call you do make is audited as `plugin_api_write`, with the caller's
+non-GET/HEAD call you do make is audited as `plugin_api_write`, with the caller's
 subject and `<pluginId> <METHOD> <path>` — a write through this credential is a
 public statement, so declare the permissions you use and nothing more.
 

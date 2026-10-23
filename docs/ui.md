@@ -127,9 +127,16 @@ ordinary call is a path relative to it:
 
 ```tsx
 const { api } = usePluginContext();
-const res = await api(`hello${query}`);
-// → GET /api/v1/plugins/hello-world/api/hello
+const res = await api.get("/hello", { query: { agent } });
+// → GET /api/v1/plugins/hello-world/api/hello?agent=builder
 ```
+
+`api` is not a function: it is the console's `HttpClient` — `get`, `post`, `put`,
+`patch`, `delete`, each answering with the parsed JSON — and the path is written
+with a leading slash and no prefix (`"/hello"`, never
+`"/api/v1/plugins/hello-world/api/hello"`). `ui/src/useHello.ts` is this call in
+full and `ui/src/api.ts` names the slice of the client the template uses, which
+is also what lets the hook be handed a fake in a test.
 
 That is the reason to take the client rather than write the string: the client
 builds the path off the console's own base URL, so a console served under a
@@ -138,11 +145,11 @@ the comment is what it produces for a console at the root — the one to read in
 the network tab, and the one the plugin sees on the other end
 ([backend.md](backend.md) is its side of that request, credential included).
 
-When the client is the wrong shape for a call — a stream, a body it does not
-build — `hub` is the same client bound to `/api/v1`, and a plain `fetch` against
-the mounted path works as well. What never works is a request to the plugin's
-own address: the browser has no route to it and the NetworkPolicy has no hole for
-it ([packaging.md](packaging.md)).
+When the client is the wrong shape for a call — a stream, or something the five
+typed methods do not cover — `hub` is the same client bound to `/api/v1`, and a
+plain `fetch` against the mounted path works as well. What never works is a
+request to the plugin's own address: the browser has no route to it and the
+NetworkPolicy has no hole for it ([packaging.md](packaging.md)).
 
 That is also why the page cannot be opened on its own: `make run` serves the
 bundle at `/ui/index.js` but has nothing at `/api/v1/plugins/<id>/api/…`, so
@@ -186,7 +193,9 @@ component that throws is logged and replaced by a notice naming your plugin, and
 one broken plugin never takes the host page or a sibling plugin down. That
 covers the crash, not the ordinary failure — within your component, plan for
 every fetch state as data. `ui/src/useHello.ts` is the pattern: a
-`loading | error | ok` union, reload when the input changes, and a superseded
+`loading | unauthorized | error | ok` union — `unauthorized` apart, because the
+backend's `401` says the console handed over no signed-in caller, which is not a
+backend that cannot be reached — reload when the input changes, and a superseded
 request can no longer settle the state — a slow answer for an old agent never
 overwrites the current one. Render a compact error inline ("Could not reach
 hello-world"); do not throw for a backend that is merely unreachable.

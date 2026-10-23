@@ -58,7 +58,7 @@ The shipped manifest:
 | `mcp.path` | with `mcp` | Path of the MCP endpoint (streamable HTTP); the hub mounts it at `/api/v1/plugins/<id>/mcp`. |
 | `mcp.audience` | no | Tool name → `agent` \| `operator` \| `both`. A tool the map does not name is `both`; an empty tool name or any other value is rejected. Manifest API 1.1 — see [Who a tool is for](#who-a-tool-is-for). |
 | `skills` | no | At most 20 skill documents the plugin serves itself. Manifest API 1.1 — see [Skills](#skills). |
-| `skills[].name` | yes | Slug matching `^[a-z][a-z0-9-]{0,48}[a-z0-9]$`, unique within the manifest. The hub stores the row as `<id>-<name>` — `hello-world-hello` here. |
+| `skills[].name` | yes | Slug matching `^[a-z][a-z0-9-]{0,48}[a-z0-9]$`, unique within the manifest. The hub stores the row as `<pluginId>-<name>` — `hello-world-hello` here. |
 | `skills[].description` | no | At most 500 characters, counted in runes. Empty parses and shows as an empty summary in the skill list. |
 | `skills[].path` | yes | [Path rule](#path-rules); where the plugin serves the body. The body the hub fetches has to be under 64 KiB. |
 | `permissions` | no | Entries from the closed vocabulary below; an unknown name is rejected, so a plugin cannot ask for more than the platform knows. The admin approves the declared set at install. |
@@ -155,10 +155,10 @@ something — and a plugin can contribute one instead of leaving it to be writte
 by hand. The plugin serves the body; the hub fetches it from a verified endpoint
 and owns the row:
 
-- the row is named `<id>-<name>` — `hello-world-hello` — and a plugin cannot
+- the row is named `<pluginId>-<name>` — `hello-world-hello` — and a plugin cannot
   claim a row a user owns;
-- it carries the tag `plugin:<id>` and `managedBy: plugin`, so nobody can edit it
-  through the API: it changes when the plugin ships a new version and the
+- it carries the tag `plugin:<pluginId>` and `managedBy: plugin`, so nobody can
+  edit it through the API: it changes when the plugin ships a new version and the
   manifest is re-read, and not before;
 - at most 20 skills per manifest, each description at most 500 runes;
 - the body has to come back **under 64 KiB** — over that the hub rejects it
