@@ -15,10 +15,14 @@ export function HelloPage() {
 
   if (state.status === "loading") return <p className="hello-world-status">Loading...</p>;
   if (state.status === "unauthorized") {
+    // The class sits on a div the page owns, not on the Notice: the real
+    // primitive takes no className, so one passed to it would be dropped.
     return (
-      <Notice variant="err" className="hello-world-notice">
-        You are not signed in, so hello-world cannot say who you are.
-      </Notice>
+      <div className="hello-world-notice">
+        <Notice variant="err">
+          You are not signed in, so hello-world cannot say who you are.
+        </Notice>
+      </div>
     );
   }
   if (state.status === "error") {

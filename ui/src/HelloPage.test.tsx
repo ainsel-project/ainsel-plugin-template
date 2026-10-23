@@ -97,9 +97,11 @@ describe("HelloPage", () => {
 
     render(<HelloPage />);
 
+    // `role="alert"` is what the real Notice sets for the err variant, so this
+    // asserts the attribute the console's primitive actually carries.
     const notice = await screen.findByTestId("notice");
     expect(notice.textContent).toMatch(/not signed in/i);
-    expect(notice.getAttribute("data-variant")).toBe("err");
+    expect(notice.getAttribute("role")).toBe("alert");
   });
 
   it("reports when the backend cannot be reached", async () => {
@@ -117,6 +119,21 @@ describe("HelloPage", () => {
 
     const { container } = render(<HelloPage />);
     await screen.findByText("Hello from hello-world!");
+
+    const emitted = emittedClasses(container);
+    expect(emitted.length).toBeGreaterThan(0);
+    for (const cls of emitted) {
+      expect(cls.startsWith("hello-world-")).toBe(true);
+    }
+  });
+
+  it("emits only prefixed classes on the 401 notice too", async () => {
+    // The 401 branch is where the page's notice class lives: on a wrapper the
+    // page owns, because the real Notice takes no className of its own.
+    rejectedWith401();
+
+    const { container } = render(<HelloPage />);
+    await screen.findByTestId("notice");
 
     const emitted = emittedClasses(container);
     expect(emitted.length).toBeGreaterThan(0);
