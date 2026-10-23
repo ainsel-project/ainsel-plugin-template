@@ -19,8 +19,9 @@ plugin:
   approvedPermissions: []   # grant at install instead of admin approval
 networkPolicy:
   enabled: true
-  hubPodSelector:
-    app.kubernetes.io/name: ainsel-hub-backend
+  allowFrom:          # pods allowed onto the service port
+    - app.kubernetes.io/component: hub-backend
+    - app.kubernetes.io/component: k8s-event-source-gateway-operator
 ```
 
 ## Digest pinning: the chart's one hard rule
@@ -49,11 +50,13 @@ tag could be repointed after signing. So deployments always name
   `seccompProfile: RuntimeDefault`, all capabilities dropped — the distroless
   image writes nothing, so it runs strict. One replica; raise it per install.
 - **Service** — the port the `Plugin` resource names in `spec.service`.
-- **NetworkPolicy** — ingress only from pods matching `networkPolicy.hubPodSelector`,
-  only on the service port. The rule it encodes: *the hub is the plugin's only
-  client.* The browser and agents reach the plugin through the hub proxy; any
-  other pod talking to the plugin directly would bypass the hub's
-  authentication, permission checks and group filtering. Default-deny the rest.
+- **NetworkPolicy** — ingress only from pods matching one of the
+  `networkPolicy.allowFrom` label sets, only on the service port. The rule it
+  encodes: *the hub is the plugin's only client* — plus the event-gateway
+  operator, which reads the manifest. The browser and agents reach the plugin
+  through the hub proxy; any other pod talking to the plugin directly would
+  bypass the hub's authentication, permission checks and group filtering.
+  Default-deny the rest.
 - **Plugin resource** (`ainsel.dev/v1alpha1`) — the registration:
 
   ```yaml

@@ -14,7 +14,7 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "hello-world.labels" . | nindent 8 }}
+        {{- include "hello-world.podLabels" . | nindent 8 }}
     spec:
       securityContext:
         runAsNonRoot: true
@@ -34,6 +34,13 @@ spec:
             # the hub reaches and the port the binary binds cannot drift apart.
             - name: PORT
               value: "{{ .Values.service.port }}"
+            # Where the plugin reaches the hub, to call back with the credential
+            # the hub forwarded on a proxied request. It defaults to the hub
+            # Service in AInsel's namespace, which is where plugins are
+            # installed; an empty value means the plugin runs standalone with hub
+            # calls disabled.
+            - name: HUB_URL
+              value: {{ .Values.hub.url | quote }}
           livenessProbe:
             httpGet:
               path: /healthz

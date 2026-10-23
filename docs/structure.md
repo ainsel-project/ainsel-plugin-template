@@ -53,7 +53,7 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
 │   ├── Chart.yaml            name = plugin id
 │   ├── values.yaml           image.repository, required image.digest, service.port,
 │   │                         plugin.{create,disabled,approvedPermissions},
-│   │                         networkPolicy.{enabled,hubPodSelector}, resources
+│   │                         networkPolicy.{enabled,allowFrom}, resources
 │   ├── templates/            _helpers.tpl (pluginId, names, labels),
 │   │                         deployment.yaml, service.yaml, networkpolicy.yaml,
 │   │                         plugin.yaml (the ainsel.dev/v1alpha1 Plugin CR)
