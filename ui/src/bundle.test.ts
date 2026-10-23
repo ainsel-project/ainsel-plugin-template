@@ -95,6 +95,14 @@ describe("dist/index.js", () => {
     expect(source).toMatch(/\bimport\b[^;]*from\s*["']react\/jsx-runtime["']/);
   });
 
+  it("imports the sdk as a bare specifier", () => {
+    // The console provides the SDK, and hands the plugin its own copy — the one
+    // whose host primitives are registered and whose context the console fills.
+    // A relative or bundled path would be a second SDK with an empty context.
+    const source = bundle();
+    expect(source).toMatch(/\bimport\b[^;]*from\s*["']@ainsel\/plugin-sdk["']/);
+  });
+
   it("exports the page and the agent panel by name", () => {
     const source = bundle();
     expect(hasExport(source, "HelloPage")).toBe(true);
@@ -113,15 +121,24 @@ describe("dist/index.js", () => {
   it("contains no bundled copy of any of the five", () => {
     // Markers of the modules' own source: production-bundle filenames, React's
     // private internals objects, the renderer entry the console calls, and the
-    // SDK hook a bundled SDK would define. None may appear while the five stay
-    // external — including @ainsel/plugin-sdk, which the UI does not import yet
-    // (issue #2) and so must not contain either.
+    // two messages the SDK throws when it is used without the console — the
+    // strings a bundled SDK would carry with it.
     const source = bundle();
     expect(source).not.toContain("react.production");
     expect(source).not.toContain("react-dom.production");
     expect(source).not.toContain("__CLIENT_INTERNALS_DO_NOT_USE");
     expect(source).not.toContain("__SECRET_INTERNALS");
     expect(source).not.toContain("createRoot");
-    expect(source).not.toContain("usePluginContext");
+    expect(source).not.toContain("must be used inside a plugin page or slot");
+    expect(source).not.toContain("host primitives not registered");
+  });
+
+  it("names no colour the console's theme cannot move", () => {
+    // The console defines its colours as custom properties per theme, so a
+    // literal here would be a colour that ignores dark mode. (The template uses
+    // `var(--…)` wherever it colours something of its own.)
+    const source = bundle();
+    expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+    expect(source).not.toMatch(/\b(?:rgba?|hsla?)\(/);
   });
 });

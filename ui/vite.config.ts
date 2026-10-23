@@ -32,5 +32,8 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    // Mocks `@ainsel/plugin-sdk` for every test file: the console provides the
+    // real one at runtime, and no component test has it (src/testing/sdk.tsx).
+    setupFiles: ["./src/testing/setup.ts"],
   },
 });
