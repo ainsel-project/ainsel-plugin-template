@@ -1,10 +1,12 @@
 // Package hub is the plugin's side of the AInsel hub: the caller the hub forwards
-// with every request it proxies, and the client the plugin calls the hub back with.
+// with every request it proxies, the invocation an agent's call belongs to, and the
+// client the plugin calls the hub back with.
 //
-// Both halves are optional at runtime. A plugin started on its own has no hub
-// behind it and no hub headers in front of it: there is no caller to read, and
-// NewClient hands back no client to call with. Nothing in here treats that as an
-// error — the plugin answers the same questions either way, with less to say.
+// All of it is optional at runtime. A plugin started on its own has no hub behind it
+// and no hub headers in front of it: there is no caller to read, no invocation to name
+// a call by, and NewClient hands back no client to call with. Nothing in here treats
+// that as an error — the plugin answers the same questions either way, with less to
+// say.
 package hub
 
 import (
@@ -12,6 +14,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
+	"regexp"
 )
 
 // The headers the hub leaves on a request it proxies to a plugin. The hub strips
@@ -27,7 +30,18 @@ const (
 	// base64url without padding. The hub only mints it for api and mcp requests
 	// made by an authenticated user, so its absence is normal.
 	contextHeader = "X-Ainsel-Context"
+
+	// invocationHeader names the agent invocation an MCP call belongs to. The hub
+	// sets it on the calls the agent runtime makes and sends none otherwise, so a
+	// request without one is normal — for a user's call and for a plugin on its own.
+	invocationHeader = "X-Ainsel-Invocation-Id"
 )
+
+// invocationIDPattern is the shape the hub promises for an invocation id. The
+// platform defines it, so a value that does not keep it did not come from the hub
+// as it was written: reading such a value as an id would be rendering input that
+// nobody vouches for.
+var invocationIDPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
 
 // Group is one of the caller's groups, the way the hub resolved it. A group id the
 // hub does not know gets an empty Name.
@@ -109,6 +123,20 @@ func CredentialFromRequest(r *http.Request) string {
 	return r.Header.Get(credentialHeader)
 }
 
+// InvocationIDFromRequest returns the id of the agent invocation this request
+// belongs to, or "" when there is none to read: the hub sends the header only on the
+// MCP calls it makes for an agent, and a value that is not the shape the hub sends
+// counts as none as well. A caller that has an id but no username — an agent run —
+// is still identifiable by it, which is what makes an answer that names it worth
+// having.
+func InvocationIDFromRequest(r *http.Request) string {
+	id := r.Header.Get(invocationHeader)
+	if !invocationIDPattern.MatchString(id) {
+		return ""
+	}
+	return id
+}
+
 // callerKey is the key a caller is staged under on a context. It is unexported so
 // no other package can overwrite the value or read it by guessing a string.
 type callerKey struct{}
@@ -125,4 +153,23 @@ func WithCaller(ctx context.Context, caller Caller) context.Context {
 func CallerFromContext(ctx context.Context) (Caller, bool) {
 	caller, ok := ctx.Value(callerKey{}).(Caller)
 	return caller, ok
+}
+
+// invocationKey is the key an invocation id is staged under on a context, as
+// unexported as callerKey is for the same reason.
+type invocationKey struct{}
+
+// WithInvocationID stages an invocation id on a context, for the tool call that is
+// handed a context rather than the request the header arrived on — the same hop
+// WithCaller is for a caller.
+func WithInvocationID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, invocationKey{}, id)
+}
+
+// InvocationIDFromContext returns the invocation id staged on a context by
+// WithInvocationID, or "" when none was staged. An empty id is no id, whoever put it
+// there.
+func InvocationIDFromContext(ctx context.Context) string {
+	id, _ := ctx.Value(invocationKey{}).(string)
+	return id
 }

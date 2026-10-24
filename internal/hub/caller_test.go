@@ -1,9 +1,11 @@
 package hub
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -168,6 +170,118 @@ func TestCredentialFromRequest(t *testing.T) {
 				t.Errorf("credential = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestInvocationIDFromRequest checks the invocation id the hub leaves on an MCP
+// call it made for an agent: the header is the hub's promise about its own value,
+// and anything that does not keep that promise is treated as no id at all rather
+// than as an id to hand back or key something on.
+func TestInvocationIDFromRequest(t *testing.T) {
+	tests := []struct {
+		name   string
+		header string // X-Ainsel-Invocation-Id, "" leaves the header unset
+		// setEmptyHeader distinguishes "header present but empty" from "no
+		// header" in the case whose header is "".
+		setEmptyHeader bool
+		want           string
+	}{
+		{name: "no header means no invocation", want: ""},
+		{name: "empty header means no invocation", header: "", setEmptyHeader: true, want: ""},
+		{
+			// The shape an agent runtime sends: a prefix and a short random tail.
+			name:   "invocation id present",
+			header: "inv-1234abcd",
+			want:   "inv-1234abcd",
+		},
+		{
+			// Every character the pattern allows is kept, so a runtime that spells
+			// its ids differently is not silently ignored.
+			name:   "id of every allowed character",
+			header: "aZ9._:-x",
+			want:   "aZ9._:-x",
+		},
+		{
+			// One character below the cap is an id; the pattern counts 128.
+			name:   "id at the length cap",
+			header: strings.Repeat("i", 128),
+			want:   strings.Repeat("i", 128),
+		},
+		{
+			name:   "id past the length cap",
+			header: strings.Repeat("i", 129),
+			want:   "",
+		},
+		{
+			// A path separator, a space and a control character are none of them
+			// characters the hub sends, so none of them arrive as an id.
+			name:   "id with a slash",
+			header: "inv/../1",
+			want:   "",
+		},
+		{
+			name:   "id with a space",
+			header: "inv 1",
+			want:   "",
+		},
+		{
+			name:   "id with a newline",
+			header: "inv-1\n",
+			want:   "",
+		},
+		{
+			name:   "id with a non-ASCII character",
+			header: "inv-\u00e4l",
+			want:   "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest("POST", "/mcp", nil)
+			if tt.header != "" || tt.setEmptyHeader {
+				req.Header.Set("X-Ainsel-Invocation-Id", tt.header)
+			}
+
+			if got := InvocationIDFromRequest(req); got != tt.want {
+				t.Errorf("invocation id = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestInvocationIDContext round-trips an invocation id through the request
+// context, the same way the caller rides along: a tool handler is handed a
+// context, not the request that carried the header. An empty id is not staged,
+// so "staged" always means "there is one to use".
+func TestInvocationIDContext(t *testing.T) {
+	if got := InvocationIDFromContext(t.Context()); got != "" {
+		t.Errorf("invocation id = %q on a bare context, want %q", got, "")
+	}
+
+	ctx := WithInvocationID(t.Context(), "inv-1234abcd")
+	if got := InvocationIDFromContext(ctx); got != "inv-1234abcd" {
+		t.Errorf("invocation id = %q, want %q", got, "inv-1234abcd")
+	}
+
+	// Storing a second time replaces the first rather than stacking, so a handler
+	// cannot read an invocation from a previous request.
+	ctx = WithInvocationID(ctx, "inv-9999ffff")
+	if got := InvocationIDFromContext(ctx); got != "inv-9999ffff" {
+		t.Errorf("invocation id = %q, want the one stored last", got)
+	}
+
+	// An empty id is the same answer as no id, whoever stored it.
+	if got := InvocationIDFromContext(WithInvocationID(t.Context(), "")); got != "" {
+		t.Errorf("invocation id = %q after storing the empty string, want %q", got, "")
+	}
+
+	// A value that is not a string cannot be read as an id: the key is unexported,
+	// but a context that carries something else under a same-typed key from
+	// another package still has to read as "no id".
+	type otherKey struct{}
+	if got := InvocationIDFromContext(context.WithValue(t.Context(), otherKey{}, "inv-1")); got != "" {
+		t.Errorf("invocation id = %q from an unrelated key, want %q", got, "")
 	}
 }
 

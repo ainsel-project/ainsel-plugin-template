@@ -1,19 +1,15 @@
 /** @vitest-environment jsdom */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { HelloAgentPanel } from "./HelloAgentPanel";
+import { get } from "./testing/sdk";
 import type { HelloResponse } from "./api";
 
-// The panel fetches through the hub proxy path, so no request ever leaves the
-// test; each test decides whether that request answers — with or without the
-// last invocation the hub was able to report — or fails at all.
-function mockFetch(body: HelloResponse) {
-  const fetchMock = vi.fn(async () => ({
-    ok: true,
-    json: async () => body,
-  }));
-  vi.stubGlobal("fetch", fetchMock);
-  return fetchMock;
+// The panel reaches the backend through the SDK context's api client, like the
+// page does; each test decides whether that call answers — with or without the
+// last invocation the hub was able to report — is refused, or fails at all.
+function answers(body: HelloResponse) {
+  get.mockResolvedValue(body);
 }
 
 afterEach(() => {
@@ -21,24 +17,34 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+beforeEach(() => {
+  get.mockReset();
+  // Same rule as the page: the panel goes through the console's client, never a
+  // fetch of its own.
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => {
+      throw new Error("the panel must call the SDK api client, not fetch");
+    }),
+  );
+});
+
 describe("HelloAgentPanel", () => {
-  it("renders the greeting the backend returns for the agent", async () => {
-    const fetchMock = mockFetch({ message: "Hello, builder!", version: "0.1.0" });
+  it("greets the agent the slot named, through the api client", async () => {
+    answers({ message: "Hello, builder!", version: "0.1.0" });
 
     render(<HelloAgentPanel agentName="builder" />);
 
     expect(await screen.findByText("Hello, builder!")).toBeDefined();
-    // The agent name reaches the API as the `agent` query parameter, on the
-    // hub proxy path for this plugin.
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/v1/plugins/hello-world/api/hello?agent=builder",
-    );
+    // The agent name reaches the API as the `agent` query parameter, on the path
+    // the console's client already mounts at this plugin's api.
+    expect(get).toHaveBeenCalledWith("/hello", { query: { agent: "builder" } });
     // Without an invocation to report, the panel says nothing about one.
     expect(screen.queryByText(/Last run/)).toBeNull();
   });
 
-  it("shows the last invocation the backend returns", async () => {
-    mockFetch({
+  it("shows the last run through the primitives", async () => {
+    answers({
       message: "Hello, builder!",
       version: "0.1.0",
       lastInvocation: {
@@ -52,22 +58,87 @@ describe("HelloAgentPanel", () => {
     render(<HelloAgentPanel agentName="builder" />);
 
     // The hub's own words: the status and the start time are shown as they come
-    // back, because what the statuses are is the hub's to define.
-    expect(
-      await screen.findByText("Last run: succeeded at 2026-10-23T09:00:00Z"),
-    ).toBeDefined();
+    // back, because what the statuses are is the hub's to define. The sentence
+    // is broken up by the Tag element, so no single element's own text nodes
+    // spell it out — the matcher reads the element's whole textContent instead.
+    const lastRun = await screen.findByText(
+      (_content, element) =>
+        element?.textContent === "Last run: succeeded at 2026-10-23T09:00:00Z",
+    );
+    expect(screen.getByTestId("panel")).toBeDefined();
+    expect(lastRun.closest('[data-testid="panel"]')).not.toBeNull();
+    // The status is the one thing worth reading at a glance, so it is a Tag.
+    const status = screen.getByTestId("tag");
+    expect(status.textContent).toBe("succeeded");
+    expect(lastRun.contains(status)).toBe(true);
+  });
+
+  it("says the caller is not signed in when the api answers 401", async () => {
+    // Same answer as the page: the hub forwarded no credential, so there is no
+    // caller here to greet and no invocation to name.
+    get.mockRejectedValue(Object.assign(new Error("missing credential"), { status: 401 }));
+
+    render(<HelloAgentPanel agentName="builder" />);
+
+    // `role="alert"` is what the real Notice sets for the err variant, so this
+    // asserts the attribute the console's primitive actually carries.
+    const notice = await screen.findByTestId("notice");
+    expect(notice.textContent).toMatch(/not signed in/i);
+    expect(notice.getAttribute("role")).toBe("alert");
   });
 
   it("reports when the backend cannot be reached", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => {
-        throw new Error("network down");
-      }),
-    );
+    get.mockRejectedValue(new Error("network down"));
 
     render(<HelloAgentPanel agentName="builder" />);
 
     expect(await screen.findByText("Could not reach hello-world")).toBeDefined();
   });
+
+  it("emits only classes prefixed with the plugin id", async () => {
+    // The panel is mounted inside the console's agent page, among the console's
+    // own classes: an unprefixed one would collide with them.
+    answers({
+      message: "Hello, builder!",
+      version: "0.1.0",
+      lastInvocation: {
+        id: "inv-1",
+        agentName: "builder",
+        status: "succeeded",
+        startTime: "2026-10-23T09:00:00Z",
+      },
+    });
+
+    const { container } = render(<HelloAgentPanel agentName="builder" />);
+    await screen.findByText("Hello, builder!");
+
+    const emitted = emittedClasses(container);
+    expect(emitted.length).toBeGreaterThan(0);
+    for (const cls of emitted) {
+      expect(cls.startsWith("hello-world-")).toBe(true);
+    }
+  });
+
+  it("emits only prefixed classes on the 401 notice too", async () => {
+    // The 401 branch is where the panel's notice class lives: on a wrapper the
+    // panel owns, because the real Notice takes no className of its own.
+    get.mockRejectedValue(Object.assign(new Error("missing credential"), { status: 401 }));
+
+    const { container } = render(<HelloAgentPanel agentName="builder" />);
+    await screen.findByTestId("notice");
+
+    const emitted = emittedClasses(container);
+    expect(emitted.length).toBeGreaterThan(0);
+    for (const cls of emitted) {
+      expect(cls.startsWith("hello-world-")).toBe(true);
+    }
+  });
 });
+
+// emittedClasses are the class tokens on the elements the panel rendered. The
+// mock primitives add none of their own, so these are exactly the panel's.
+function emittedClasses(container: HTMLElement): string[] {
+  return [...container.querySelectorAll("[class]")].flatMap((element) =>
+    [...element.classList],
+  );
+}

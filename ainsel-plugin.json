@@ -2,7 +2,7 @@
   "id": "hello-world",
   "displayName": "Hello World",
   "version": "0.1.0",
-  "description": "Example plugin: one page, one slot, one API route, one MCP tool.",
+  "description": "Example plugin: one page, one slot, one API route, one MCP tool, one skill.",
   "pluginApi": "1.1",
   "ui": {
     "entry": "/ui/index.js",
@@ -10,6 +10,13 @@
     "slots": { "agent.panel": "HelloAgentPanel" }
   },
   "api": { "basePath": "/api" },
-  "mcp": { "path": "/mcp" },
+  "mcp": { "path": "/mcp", "audience": { "hello": "both" } },
+  "skills": [
+    {
+      "name": "hello",
+      "description": "How agents use the hello-world plugin's hello tool",
+      "path": "/skills/hello/SKILL.md"
+    }
+  ],
   "permissions": ["invocations:read"]
 }

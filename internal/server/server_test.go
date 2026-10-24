@@ -29,6 +29,7 @@ func TestServerRoutes(t *testing.T) {
 	h := New(Config{
 		ManifestJSON: plugintemplate.ManifestJSON,
 		UI:           testUI(),
+		Skills:       testSkills(),
 		Version:      "0.1.0",
 	})
 
@@ -37,6 +38,7 @@ func TestServerRoutes(t *testing.T) {
 		// Fields with a want* of "" leave that part unchecked.
 		method       string
 		target       string
+		header       http.Header // what the hub would have left on the request
 		wantStatus   int
 		wantBody     string // exact body, for the bytes served as-is
 		wantContains string // substring of the body, for everything else
@@ -67,8 +69,19 @@ func TestServerRoutes(t *testing.T) {
 			name:         "hello api",
 			method:       http.MethodGet,
 			target:       "/api/hello",
+			header:       http.Header{"X-Ainsel-Credential": {"ainselp_scoped"}},
 			wantStatus:   http.StatusOK,
 			wantContains: "Hello from hello-world!",
+			wantType:     "application/json",
+		},
+		{
+			// The route the console reaches always carries the hub's credential; a
+			// request without one is refused rather than answered as the plugin.
+			name:         "hello api without a credential",
+			method:       http.MethodGet,
+			target:       "/api/hello",
+			wantStatus:   http.StatusUnauthorized,
+			wantContains: `{"error":"missing credential"}`,
 			wantType:     "application/json",
 		},
 		{
@@ -118,6 +131,40 @@ func TestServerRoutes(t *testing.T) {
 			wantStatus: http.StatusNotFound,
 		},
 		{
+			// The hub fetches skills[].path and stores the body as markdown, so
+			// the document is served as markdown rather than as sniffed text.
+			name:       "skill document",
+			method:     http.MethodGet,
+			target:     "/skills/guide/SKILL.md",
+			wantStatus: http.StatusOK,
+			wantBody:   "# guide\n",
+			wantType:   "text/markdown; charset=utf-8",
+		},
+		{
+			name:       "missing skill document",
+			method:     http.MethodGet,
+			target:     "/skills/guide/MISSING.md",
+			wantStatus: http.StatusNotFound,
+		},
+		{
+			name:       "skills root is not listed",
+			method:     http.MethodGet,
+			target:     "/skills/",
+			wantStatus: http.StatusNotFound,
+		},
+		{
+			name:       "skill directory is not listed",
+			method:     http.MethodGet,
+			target:     "/skills/guide/",
+			wantStatus: http.StatusNotFound,
+		},
+		{
+			name:       "skills cannot serve the manifest by traversal",
+			method:     http.MethodGet,
+			target:     "/skills/../ainsel-plugin.json",
+			wantStatus: http.StatusNotFound,
+		},
+		{
 			name:       "unknown path",
 			method:     http.MethodGet,
 			target:     "/nope",
@@ -134,6 +181,11 @@ func TestServerRoutes(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(tt.method, tt.target, nil)
+			for name, values := range tt.header {
+				for _, v := range values {
+					req.Header.Add(name, v)
+				}
+			}
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, req)
 
@@ -182,8 +234,76 @@ func TestServerMCPRoutesToHandler(t *testing.T) {
 	}
 }
 
+// TestServerServesShippedSkill fetches the skill the shipped manifest declares,
+// the way the hub does: from this binary, at the declared path. A declaration the
+// binary does not answer registers a skill row with a stale body, so the
+// document, its media type and the hub's size cap are checked here too — and the
+// text itself, because it is the agent's contract for what the tool answers.
+func TestServerServesShippedSkill(t *testing.T) {
+	h := New(Config{
+		ManifestJSON: plugintemplate.ManifestJSON,
+		Skills:       plugintemplate.Skills(),
+		Version:      "0.1.0",
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/skills/hello/SKILL.md", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	res := rec.Result()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want %d (body %q)", res.StatusCode, http.StatusOK, rec.Body.String())
+	}
+	if want := "text/markdown; charset=utf-8"; res.Header.Get("Content-Type") != want {
+		t.Errorf("Content-Type = %q, want %q", res.Header.Get("Content-Type"), want)
+	}
+	body := rec.Body.String()
+	// The hub rejects a body over 64 KiB rather than truncating it, so a skill
+	// that grows past the cap is a skill that never registers.
+	if len(body) >= 64<<10 {
+		t.Errorf("body is %d bytes, want it under the hub's 64 KiB skill cap", len(body))
+	}
+	// The document is written for the agent that reads it, so it has to name the
+	// tool it is about.
+	if !strings.Contains(body, "`hello`") {
+		t.Errorf("body does not name the `hello` tool: %q", body)
+	}
+
+	// And it has to describe the answers the tool really gives: the skill is where an
+	// agent learns what comes back, so a skill naming an answer the tool does not give
+	// tells agents something is broken when nothing is. The strings below are what
+	// internal/mcp and internal/api answer — pinned by their own tests — with the
+	// varies-by-call part written as a placeholder, the way the platform's own skill
+	// documents spell theirs. Sentences are looked for with the line breaks folded
+	// out, because the document is wrapped for reading and an agent reads it whole:
+	// a rewrap is not a change to what a sentence says.
+	flat := strings.Join(strings.Fields(body), " ")
+	for _, want := range []struct {
+		what string
+		text string
+	}{
+		{"a name the caller passed", "`Hello, <name>!`"},
+		{"an agent's own call, named by its invocation", "`Hello from hello-world! (invocation <id>)`"},
+		{"a caller greeted by username", "`Hello, <username>!`"},
+		// The bare greeting is what the two above are told apart by, so the skill has
+		// to say what it means rather than leave an agent to guess a dropped header.
+		{"what the bare greeting means", "no usable invocation id"},
+		// A request with no credential is refused on the API rather than answered as
+		// the plugin's own identity — the one thing a question about the caller must
+		// never get.
+		{"a request with no credential", "401"},
+		{"the body of that refusal", "missing credential"},
+	} {
+		if !strings.Contains(flat, want.text) {
+			t.Errorf("body does not name the answer for %s (%s): %q", want.what, want.text, body)
+		}
+	}
+}
+
 // TestServerWithoutUI checks that a server built without a UI bundle still
-// serves the manifest and health check instead of panicking on a nil fs.FS.
+// serves the manifest and health check instead of panicking on a nil fs.FS. The
+// same holds for a server without a skill tree: nothing is served under
+// /skills/ rather than something half-embedded.
 func TestServerWithoutUI(t *testing.T) {
 	h := New(Config{ManifestJSON: plugintemplate.ManifestJSON, Version: "0.1.0"})
 
@@ -200,12 +320,19 @@ func TestServerWithoutUI(t *testing.T) {
 	if rec.Result().StatusCode != http.StatusNotFound {
 		t.Errorf("status for /ui/index.js = %d, want %d", rec.Result().StatusCode, http.StatusNotFound)
 	}
+
+	req = httptest.NewRequest(http.MethodGet, "/skills/hello/SKILL.md", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Result().StatusCode != http.StatusNotFound {
+		t.Errorf("status for /skills/hello/SKILL.md = %d, want %d", rec.Result().StatusCode, http.StatusNotFound)
+	}
 }
 
 // TestServerHelloUsesHub checks the wiring from the config to the route: the hub
 // the server is built with is the one the API calls, so a plugin that configures a
-// hub actually gets the invocation it asked for. Without the hub the same route
-// answers on its own, which is what the plain /api/hello case above covers.
+// hub actually gets the invocation it asked for. The request is the one the hub
+// proxies: a credential to answer as, and the caller's context.
 func TestServerHelloUsesHub(t *testing.T) {
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

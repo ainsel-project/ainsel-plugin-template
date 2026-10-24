@@ -249,11 +249,18 @@ func TestHelloTool(t *testing.T) {
 				t.Errorf("annotations.%s = %v, want %v", want.name, *want.got, want.want)
 			}
 		}
-		// AInsel prefixes tool names with the plugin id, and the console shows
-		// this description, so it has to name the qualified form the caller
-		// actually invokes.
-		if !strings.Contains(tool.Description, "hello-world_hello") {
-			t.Errorf("description %q does not mention %q", tool.Description, "hello-world_hello")
+		// The name a caller types depends on who they are: an operator reaches this
+		// tool as `hello_world_hello`, an agent as plain `hello`. One description
+		// serves both, so it names neither prefix — a description that spelled one
+		// out would be wrong for half the readers, and the hub's own name for the
+		// tool is what a client sees next to it anyway.
+		for _, prefix := range []string{"hello-world_", "hello_world_"} {
+			if strings.Contains(tool.Description, prefix) {
+				t.Errorf("description %q names the %q prefix, which only one audience sees", tool.Description, prefix)
+			}
+		}
+		if tool.Description == "" {
+			t.Error("description is empty, want the tool described")
 		}
 		props, _ := tool.InputSchema["properties"].(map[string]any)
 		if _, ok := props["name"]; !ok {
@@ -316,6 +323,112 @@ func callerHeader(t *testing.T, body string) http.Header {
 		t.Fatalf("test context %q is not valid JSON", body)
 	}
 	return http.Header{"X-Ainsel-Context": {base64.RawURLEncoding.EncodeToString([]byte(body))}}
+}
+
+// agentHeader builds the headers the hub leaves on the MCP call it makes for an
+// agent: the credential it minted for that call, and the invocation the call
+// belongs to. There is no context — the hub mints one for a caller in front of a
+// browser, not for an agent run — which is why an agent's call has an invocation to
+// be greeted by rather than a username.
+func agentHeader(t *testing.T, invocationID string) http.Header {
+	t.Helper()
+
+	h := http.Header{"X-Ainsel-Credential": {"ainselp_scoped"}}
+	if invocationID != "" {
+		h.Set("X-Ainsel-Invocation-Id", invocationID)
+	}
+	return h
+}
+
+// TestHelloToolInvocation calls the tool the way an agent does, through the hub:
+// a credential and an invocation id, no context. The invocation is the only thing
+// the call identifies anyone by, so the greeting names it back — that is how a
+// caller tells an id that arrived from one that was never sent, which a plain
+// "Hello from hello-world!" cannot distinguish.
+//
+// The id arrives as a header and a tool handler is handed a context, so this is
+// also the test for the hop between the two.
+func TestHelloToolInvocation(t *testing.T) {
+	srv := httptest.NewServer(NewHandler("0.1.0"))
+	t.Cleanup(srv.Close)
+	url := srv.URL
+
+	call(t, url, 1, "initialize", map[string]any{
+		"protocolVersion": "2025-11-25",
+		"capabilities":    map[string]any{},
+		"clientInfo":      map[string]any{"name": "ainsel-plugin-template-test", "version": "0.1.0"},
+	})
+
+	tests := []struct {
+		name      string
+		header    http.Header
+		arguments map[string]any
+		want      string
+	}{
+		{
+			name:   "agent call names the invocation",
+			header: agentHeader(t, "inv-1234abcd"),
+			want:   "Hello from hello-world! (invocation inv-1234abcd)",
+		},
+		{
+			// A name the agent passed is still what it asked to be greeted by; the
+			// invocation only fills the gap an argument leaves.
+			name:      "name argument wins",
+			header:    agentHeader(t, "inv-1234abcd"),
+			arguments: map[string]any{"name": "ops"},
+			want:      "Hello, ops!",
+		},
+		{
+			// An id the hub does not send — a stray value from something in
+			// between — is no id, and the greeting says nothing about it.
+			name:   "id that is not the hub's shape",
+			header: agentHeader(t, "inv 1/../2"),
+			want:   "Hello from hello-world!",
+		},
+		{
+			name:   "id past the length cap",
+			header: agentHeader(t, strings.Repeat("i", 129)),
+			want:   "Hello from hello-world!",
+		},
+		{
+			// The runtime sent no invocation, so there is nothing to name.
+			name:   "no invocation id",
+			header: agentHeader(t, ""),
+			want:   "Hello from hello-world!",
+		},
+		{
+			// An operator's call — a credential and a context, no invocation — is
+			// greeted by username, invocation or not.
+			name:   "user call still greets the username",
+			header: callerHeader(t, `{"kind":"user","sub":"00u1","username":"alice"}`),
+			want:   "Hello, alice!",
+		},
+		{
+			// Both at once: the caller has a name, so that is what to greet, and it
+			// comes before the invocation in the ordering above.
+			name: "user with an invocation is greeted by name",
+			header: http.Header{
+				"X-Ainsel-Context":       {base64.RawURLEncoding.EncodeToString([]byte(`{"username":"alice"}`))},
+				"X-Ainsel-Credential":    {"ainselp_scoped"},
+				"X-Ainsel-Invocation-Id": {"inv-1234abcd"},
+			},
+			want: "Hello, alice!",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			arguments := tt.arguments
+			if arguments == nil {
+				arguments = map[string]any{}
+			}
+			msg := callWith(t, tt.header, url, 2, "tools/call", map[string]any{"name": "hello", "arguments": arguments})
+
+			if got := textContent(t, msg.Result); got != tt.want {
+				t.Errorf("text = %q, want %q", got, tt.want)
+			}
+		})
+	}
 }
 
 // TestHelloToolCaller calls the tool as a caller that reached the plugin through

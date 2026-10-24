@@ -1,6 +1,6 @@
 // Command plugin runs the hello-world plugin: it serves the embedded manifest,
-// a health check, the embedded UI bundle, the backend API and the MCP endpoint
-// from one port.
+// a health check, the embedded UI bundle and skill documents, the backend API and
+// the MCP endpoint from one port.
 package main
 
 import (
@@ -55,9 +55,10 @@ func run() error {
 	}
 
 	// The manifest is what the hub proxies by and the mounts are what this
-	// binary serves; if a rename moved one and not the other, the plugin would
-	// start Ready and answer nothing. Refuse to start instead.
-	if err := server.CheckManifestRoutes(m); err != nil {
+	// binary serves; if a rename moved one and not the other, or a declared skill
+	// is not a document the binary holds, the plugin would start Ready and answer
+	// nothing. Refuse to start instead.
+	if err := server.CheckManifestRoutes(m, plugintemplate.Skills()); err != nil {
 		return fmt.Errorf("manifest paths do not match the routes the server mounts: %w", err)
 	}
 
@@ -80,6 +81,7 @@ func run() error {
 		Handler: server.New(server.Config{
 			ManifestJSON: plugintemplate.ManifestJSON,
 			UI:           plugintemplate.UI(),
+			Skills:       plugintemplate.Skills(),
 			MCP:          mcp.NewHandler(m.Version),
 			Version:      m.Version,
 			Hub:          hubClient,

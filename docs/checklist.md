@@ -27,8 +27,12 @@ run, in the order it pays off.
       digest, names and image must pin).
 - [ ] `make build && ./bin/plugin` starts and serves — startup manifest
       validation and the manifest/mount route check are your first gate; then:
-      `curl -s localhost:8080/ainsel-plugin.json | jq .id` and
-      `curl -s "localhost:8080/api/hello?agent=builder"`.
+      `curl -s localhost:8080/ainsel-plugin.json | jq .id`,
+      `curl -s localhost:8080/skills/hello/SKILL.md | head -3`, a `tools/list`
+      against `/mcp` (no headers beyond the two content ones — the hub asks as
+      the plugin), and `curl -s "localhost:8080/api/hello?agent=builder"`, which
+      must be `401 {"error":"missing credential"}`: standalone there is no
+      caller to greet.
 - [ ] `make image` — the three-stage Docker build succeeds from a clean
       checkout (it builds the UI itself; CI does the same).
 
@@ -45,6 +49,25 @@ run, in the order it pays off.
 - [ ] `plugin.groupAccess` is still the smallest set the plugin's background work
       needs, and `hub.url` still points at the hub Service in the namespace
       plugins are installed in.
+- [ ] Every `skills[]` entry still passes the limits (≤ 20 skills, a name that is
+      a slug, a description ≤ 500 runes) and the binary still serves its path
+      under 64 KiB — `CheckManifestRoutes` refuses to start when a declared path
+      has nothing behind it.
+- [ ] `mcp.audience` still names every tool the endpoint serves, with the
+      audience each one should reach; an absent entry means `both`, which is a
+      statement to make rather than a default to fall into. Tool descriptions
+      still name no prefix — an operator's name and an agent's name are
+      different strings, and one description serves both
+      ([mcp.md](mcp.md)).
+- [ ] `@ainsel/plugin-sdk` is still the minor that matches `pluginApi` (`^1.1` ↔
+      `"1.1"`), and the bundle still contains neither React nor the SDK
+      ([ui.md](ui.md)).
+- [ ] If the plugin lists anything of the caller's: the list goes through
+      `POST /api/v1/plugin-context/visible`, and the copied
+      `visibility_test.go` is in the suite and green
+      ([backend.md](backend.md)).
+- [ ] Your own docs say what the plugin creates through the API, and that an
+      uninstall leaves it running ([packaging.md](packaging.md)).
 
 ## Release
 

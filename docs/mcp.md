@@ -1,8 +1,9 @@
 # MCP tools
 
-A plugin's MCP tools reach AInsel's users and agents through AInsel's own MCP
-server — one endpoint, one login, no separate URL to wire up. The plugin side
-is one endpoint of its own.
+A plugin's MCP tools reach AInsel's operators through AInsel's own MCP server and
+its agents through a registry row the hub keeps for the plugin — one endpoint, one
+login, no separate URL to wire up and no plugin URL to hand out. The plugin side is
+one endpoint of its own.
 
 ## The endpoint
 
@@ -22,24 +23,51 @@ is one endpoint of its own.
   table). Only the *version* comes from the parsed manifest, so a client sees
   the same version here as in the manifest and the API.
 
-## Naming: the plugin id prefixes your tools
+## Two names, because two doors
 
-Each plugin's tools are qualified with the plugin id as a prefix, so names from
-different plugins cannot collide:
+One tool, two names — which one a caller types depends on how they arrive:
 
 ```
-your tool:  hello          (plugin id: hello-world)
-in AInsel:  hello-world_hello
+your tool:   hello                                    (plugin id: hello-world)
+operator:    hello_world_hello                        AInsel's MCP server
+agent:       hello                                   the plugin-hello-world row
 ```
 
-The naming is the contract; the tool list that applies it is phase 6
-([issue #9](https://github.com/ainsel-project/ainsel-plugin-template/issues/9)).
+Operators are served by AInsel's own MCP server, which registers each
+operator-facing tool under the plugin id with its dashes turned into
+underscores: `hello-world` + `hello` → `hello_world_hello`; a plugin
+`mem0-cache` serving `get_entry` appears as `mem0_cache_get_entry`. Nothing else
+differs about it — it takes the arguments its input schema describes, and the
+call goes back through the hub with the caller's own bearer.
 
-That is a second reason the `id` must be a short, stable slug
-([manifest.md](manifest.md)). Write the qualified name into the tool
-description — the template says *"AInsel exposes this tool as
-hello-world_hello"* — because that is the string a reader needs when they copy
-a call. `internal/mcp/server_test.go` pins it.
+Agents are served by the hub's registry row for your plugin, named
+`plugin-<id>` (`plugin-hello-world`) and maintained by the hub from the `Plugin`
+resource — you never publish a plugin URL, and no plugin secret ever lands in an
+agent pod. Through that row an agent sees the tool under its own name, `hello`.
+
+Write tool names that read well with the operator prefix, and keep them clear of
+AInsel's built-in tool names: a collision is skipped, not shadowing.
+
+For the same reason the **description names no prefix** — `hello`'s reads
+*"Greet the caller, or the agent named by name."* One description is served to
+both audiences, and a qualified name copied by an operator would be a wrong
+instruction for an agent, and the bare one the other way round.
+`internal/mcp/server_test.go` pins that it names neither.
+
+## Audience: who may reach a tool
+
+`mcp.audience` in the manifest says it per tool, and the host enforces it — the
+plugin has no say:
+
+| Audience | Listed and callable through | Never |
+|---|---|---|
+| `agent` | the hub's agent endpoint | AInsel's MCP server, not even for an admin |
+| `operator` | AInsel's MCP server | the agent endpoint |
+| `both` (what an unlisted tool means) | both | — |
+
+The template declares `hello` as `both` explicitly rather than relying on the
+default: a tool that means "everyone" and a tool nobody thought about should not
+look identical in the manifest.
 
 ## The tool
 
@@ -47,10 +75,15 @@ a call. `internal/mcp/server_test.go` pins it.
 
 - `name` given → text result `Hello, <name>!`
 - omitted (or empty, or not a string — the handler falls back rather than
-  failing the call over a type) → `Hello from hello-world!`
+  failing the call over a type) → the caller is greeted by name, from the context
+  the hub forwarded
+- a caller there is no name for — an agent's call, which carries a credential and
+  an invocation id rather than a username → `Hello from hello-world!
+  (invocation <id>)`, naming the invocation the call belongs to
+- neither a caller nor an invocation → `Hello from hello-world!`
 
-Same wording as `GET /api/hello`, so the two routes cannot read as two
-different plugins.
+The first two are the same wording as `GET /api/hello`, so the two routes cannot
+read as two different plugins.
 
 ### What the tool says about itself
 
@@ -61,30 +94,57 @@ worst case, and the defaults for an unannotated tool are `readOnlyHint: false`
 and `destructiveHint: true` — so a plugin that only ever reads would still be
 presented as destructive. `internal/mcp/server_test.go` pins all four.
 
-## How AInsel uses it
+## How the hub drives it
 
-**Not yet.** The endpoint here is complete and testable today; AInsel does not
-aggregate plugin tools into its own MCP server yet, and the manifest fields that
-would scope them — a per-tool audience, and skills a plugin ships — are not
-committed in AInsel either. That whole area is AInsel phase 6, tracked as
-[issue #9](https://github.com/ainsel-project/ainsel-plugin-template/issues/9);
-until it lands nothing lists `hello-world_hello`, and no AInsel agent calls
-`/mcp` on your behalf.
+Nothing outside the cluster talks MCP to your pod. The hub is the only MCP client
+of a plugin, and there are three ways it comes through:
 
-What the hub proxy does provide is the mount: a request to
-`/api/v1/plugins/<id>/mcp` reaches `mcp.path` with the same stripped-and-rebuilt
-headers as an `api` request — credential and caller context included when there
-is a user behind the call ([backend.md](backend.md)). The transport, the auth and
-the path are real today; only the registry in front of them is missing.
+| Door | Who arrives | What the plugin sees |
+|---|---|---|
+| AInsel's MCP server (`GET /api/internal/plugin-tools`, `POST /api/v1/plugin-tools/call`) | operators — an MCP client of AInsel's, an IDE, a person | a **user** credential, no invocation id |
+| the hub's agent endpoint (`POST /api/internal/plugins/<id>/agent-mcp`) | agent runtimes, through the `plugin-<id>` row | an **agent** credential and `X-Ainsel-Invocation-Id`, no context |
+| the hub proxy (`/api/v1/plugins/<id>/mcp`) | a user's client pointed at your own endpoint | a user credential *and* `X-Ainsel-Context` |
 
-What the tool does with the caller it is handed is defined: the hub leaves
-`X-Ainsel-Context` on the request, the streamable-HTTP transport stages it on the
-tool call's context, and `hello` greets that caller by name when no agent is
-named. A caller the plugin cannot decode is no caller, not a failed call.
+**The list comes from the plugin, asked as the plugin.** AInsel's MCP server
+polls the hub for the operator tool list (every 15 s by default) and the hub asks
+each Ready plugin for its `tools/list` — with that plugin's **background
+credential**, its own identity, because a list that serves every caller belongs
+to no caller in particular. No `X-Ainsel-Context` arrives with it: there is no
+caller to describe. A plugin whose `tools/list` demanded a caller's header would
+vanish from every list rather than answer "none", which is why the endpoint here
+answers with no headers at all — `internal/mcp/server_test.go` asks exactly that
+way.
+
+**A call carries whoever made it.**
+
+- An operator's call reaches the plugin with *their* credential, so a tool that
+  returns caller-scoped data has to filter it through
+  `POST /api/v1/plugin-context/visible` exactly like a backend route does
+  ([backend.md](backend.md)).
+- An agent's call gets a credential of kind `agent`, subject `agent:<name>`, and
+  `X-Ainsel-Invocation-Id` when the runtime sent one — `^[A-Za-z0-9._:-]{1,128}$`;
+  anything else is no id. That id is how you bind what the call stored to the
+  invocation that stored it, and it is the only identity the call carries: there
+  is no user context on it. `hello` answers such a call by naming the invocation
+  back, because a greeting that only says where it came from cannot tell a header
+  the runtime dropped from one it never sent.
+- A call through the proxy carries the user's credential and their context, the
+  same headers an `api` request gets.
+
+Both headers are read off the request and staged onto the tool call's context by
+the transport's context function in `internal/mcp/server.go` — a tool is handed a
+context, not the request. `hub.InvocationIDFromRequest` is what validates the
+shape, and a value that does not match is treated as no id rather than rendered
+as one.
+
+A tool-level failure is not a call failure: it comes back inside the result as
+`isError` and the hub passes the result through unchanged — the caller sees a
+failed call, not a broken plugin.
 
 ## Testing it locally
 
-The endpoint speaks JSON-RPC over HTTP; no client needed for a smoke test:
+The endpoint speaks JSON-RPC over HTTP; no client and no headers beyond the two
+content ones are needed for a smoke test:
 
 ```bash
 curl -s -X POST localhost:8080/mcp \
@@ -92,5 +152,7 @@ curl -s -X POST localhost:8080/mcp \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hello","arguments":{"name":"builder"}}}'
 ```
 
+To see what the hub's own list call gets, ask for `tools/list` the same way.
 `internal/mcp/server_test.go` exercises initialize, `tools/list` and
-`tools/call` end to end against an `httptest` server.
+`tools/call` end to end against an `httptest` server, including a call that
+carries only an invocation id and one that carries a caller.

@@ -62,6 +62,9 @@ func TestHello(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(tt.method, tt.target, nil)
+			// Every request carries the credential the hub would have minted: the
+			// route refuses one that does not, and that is its own test.
+			req.Header.Set("X-Ainsel-Credential", "ainselp_scoped")
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, req)
 
@@ -200,10 +203,73 @@ func getHello(t *testing.T, client *hub.Client, target string, header http.Heade
 	return helloReply{status: res.StatusCode, header: res.Header, text: body, keys: keys}
 }
 
-// TestHelloWithoutHub is the standalone run: no hub, no forwarded headers. Every
-// field the hub would fill in is left out rather than served as null or as an
-// empty guest, so a plugin started on its own reads as what it is.
-func TestHelloWithoutHub(t *testing.T) {
+// TestHelloMissingCredential is the rule the platform sets for a plugin's API: a
+// request the hub minted no credential for has no caller behind it, and the plugin
+// does not answer one as itself. The credential is what a question about the
+// caller is answered with, so without it there is no greeting to serve — and a
+// reply built from the plugin's own identity would read like a caller was there.
+// The hub is not asked anything either: there is nothing to authenticate with.
+func TestHelloMissingCredential(t *testing.T) {
+	tests := []struct {
+		name   string
+		target string
+		header http.Header
+	}{
+		{
+			name:   "no headers at all",
+			target: "/api/hello",
+			header: http.Header{},
+		},
+		{
+			// A plugin run without a hub in front of it — a curl on localhost — is
+			// this request, and gets the same answer as a stranger's.
+			name:   "agent named, no credential",
+			target: "/api/hello?agent=builder",
+			header: http.Header{},
+		},
+		{
+			// A header present but empty is a credential the hub minted none of.
+			name:   "empty credential",
+			target: "/api/hello",
+			header: http.Header{"X-Ainsel-Credential": {""}},
+		},
+		{
+			// A readable caller is still not a caller the plugin may act as: the
+			// context says who asked, the credential is what answers as them.
+			name:   "context without a credential",
+			target: "/api/hello",
+			header: hubHeaders(t, aliceContext, ""),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client, seen := hubStub(t, http.StatusInternalServerError, `{"error":"should not be called"}`)
+
+			res := getHello(t, client, tt.target, tt.header)
+			if res.status != http.StatusUnauthorized {
+				t.Fatalf("status = %d, want 401 (body %q)", res.status, res.text)
+			}
+			if got := res.header.Get("Content-Type"); got != "application/json" {
+				t.Errorf("Content-Type = %q, want %q", got, "application/json")
+			}
+			if want := `{"error":"missing credential"}`; strings.TrimSpace(res.text) != want {
+				t.Errorf("body = %q, want %q", res.text, want)
+			}
+			if res.has("message") || res.has("caller") || res.has("lastInvocation") {
+				t.Errorf("error body %q carries a greeting field, want only the error", res.text)
+			}
+			if got := seen.calls.Load(); got != 0 {
+				t.Errorf("hub was called %d times, want no calls without a credential", got)
+			}
+		})
+	}
+}
+
+// TestHelloNoCaller is the run with a credential and no caller forwarded: the
+// greeting is served, and every field the hub would fill in from a caller is left
+// out rather than served as null or as an empty guest.
+func TestHelloNoCaller(t *testing.T) {
 	tests := []struct {
 		name        string
 		target      string
@@ -215,9 +281,9 @@ func TestHelloWithoutHub(t *testing.T) {
 			wantMessage: "Hello from hello-world!",
 		},
 		{
-			// An agent named without a credential is greeted by name, and the
-			// hub is not asked about it: there is nothing to authenticate with.
-			name:        "agent named without a credential",
+			// An agent named is greeted by name; the hub has nothing to say about
+			// it, and that is a greeting with less in it rather than a failure.
+			name:        "agent named, hub has nothing",
 			target:      "/api/hello?agent=builder",
 			wantMessage: "Hello, builder!",
 		},
@@ -227,7 +293,7 @@ func TestHelloWithoutHub(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			client, seen := hubStub(t, http.StatusOK, `{"invocations":[]}`)
 
-			res := getHello(t, client, tt.target, nil)
+			res := getHello(t, client, tt.target, hubHeaders(t, "", "ainselp_scoped"))
 			if res.status != http.StatusOK {
 				t.Fatalf("status = %d, want 200 (body %q)", res.status, res.text)
 			}
@@ -240,8 +306,14 @@ func TestHelloWithoutHub(t *testing.T) {
 			if res.has("lastInvocation") {
 				t.Errorf("body carries lastInvocation, want it absent (body %q)", res.text)
 			}
-			if got := seen.calls.Load(); got != 0 {
-				t.Errorf("hub was called %d times, want no calls without a credential", got)
+			// An empty list is not an invocation to report, so the greeting is all the
+			// body carries — and the hub is asked about a named agent, once.
+			wantCalls := int64(0)
+			if strings.Contains(tt.target, "agent=") {
+				wantCalls = 1
+			}
+			if got := seen.calls.Load(); got != wantCalls {
+				t.Errorf("hub was called %d times, want %d", got, wantCalls)
 			}
 		})
 	}
@@ -250,7 +322,8 @@ func TestHelloWithoutHub(t *testing.T) {
 // TestHelloCaller checks what the forwarded context does to the greeting: the
 // caller is named, and a header the plugin cannot read is treated as no caller at
 // all rather than as a failing request — the hub owns that header, and a plugin
-// must not 500 over a value it does not control.
+// must not 500 over a value it does not control. Every case carries the credential
+// the hub would have minted: without it there is no greeting to check at all.
 func TestHelloCaller(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -327,9 +400,12 @@ func TestHelloCaller(t *testing.T) {
 
 			header := http.Header{}
 			if tt.contextBody != "" {
-				header = hubHeaders(t, tt.contextBody, "")
+				header = hubHeaders(t, tt.contextBody, "ainselp_scoped")
 			} else if tt.rawContext != "" {
-				header.Set("X-Ainsel-Context", tt.rawContext)
+				header = http.Header{
+					"X-Ainsel-Context":    {tt.rawContext},
+					"X-Ainsel-Credential": {"ainselp_scoped"},
+				}
 			}
 
 			res := getHello(t, client, tt.target, header)
@@ -356,8 +432,14 @@ func TestHelloCaller(t *testing.T) {
 			if res.has("lastInvocation") {
 				t.Errorf("body carries lastInvocation, want it absent (body %q)", res.text)
 			}
-			if got := seen.calls.Load(); got != 0 {
-				t.Errorf("hub was called %d times, want no calls without an agent", got)
+			// Only a named agent sends the lookup, and here the credential to make it
+			// with is there; the stub's empty list is nothing to report either way.
+			wantCalls := int64(0)
+			if strings.Contains(tt.target, "agent=") {
+				wantCalls = 1
+			}
+			if got := seen.calls.Load(); got != wantCalls {
+				t.Errorf("hub was called %d times, want %d", got, wantCalls)
 			}
 		})
 	}
@@ -529,9 +611,10 @@ func TestHelloCallsHubTheRightWay(t *testing.T) {
 	}
 }
 
-// TestHelloSkipsHub checks the three ways the lookup does not happen, each of
-// which still has to answer 200 with a greeting: no credential to call with, no
-// hub configured at all, and no agent to ask about.
+// TestHelloSkipsHub checks the two ways the lookup does not happen even with a
+// credential to make it with, each of which still has to answer 200 with a
+// greeting: no hub configured at all, and no agent to ask about. (No credential is
+// not one of them — that request never reaches the greeting at all.)
 func TestHelloSkipsHub(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -539,12 +622,6 @@ func TestHelloSkipsHub(t *testing.T) {
 		header http.Header
 		client bool // false leaves the server with no hub configured
 	}{
-		{
-			name:   "no credential",
-			target: "/api/hello?agent=ops",
-			header: http.Header{},
-			client: true,
-		},
 		{
 			name:   "no hub configured",
 			target: "/api/hello?agent=ops",

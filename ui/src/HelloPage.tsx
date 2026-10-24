@@ -1,28 +1,43 @@
+import { Notice, Panel, usePluginContext } from "@ainsel/plugin-sdk";
 import { useHello } from "./useHello";
 import type { HelloCaller, HelloGroup } from "./api";
 
 // HelloPage is the manifest's page "/" ("Hello"), named there by
-// `ui.pages[0].component`. It shows the greeting of one backend call, in plain
-// markup and plain text: no console primitives and no SDK are used, because the
-// console provides `@ainsel/plugin-sdk` at runtime but the package cannot be
-// installed outside the AInsel repo yet (issue #2). The caller and their groups
-// come from the reply rather than from an SDK context, so they need nothing the
-// console has to give.
+// `ui.pages[0].component`. It asks the console's api client — bound to this
+// plugin's own mount — for GET /hello, and renders what comes back through the
+// console's primitives, so the page matches the console and follows its theme
+// with no stylesheet of its own. The caller and their groups come from the
+// reply rather than from the context's user: the backend answers who *it* was
+// shown by the hub, which is the caller worth reporting.
 export function HelloPage() {
-  const state = useHello();
+  const { api } = usePluginContext();
+  const state = useHello(api);
 
-  if (state.status === "loading") return <p>Loading...</p>;
-  if (state.status === "error") return <p>Could not reach hello-world</p>;
+  if (state.status === "loading") return <p className="hello-world-status">Loading...</p>;
+  if (state.status === "unauthorized") {
+    // The class sits on a div the page owns, not on the Notice: the real
+    // primitive takes no className, so one passed to it would be dropped.
+    return (
+      <div className="hello-world-notice">
+        <Notice variant="err">
+          You are not signed in, so hello-world cannot say who you are.
+        </Notice>
+      </div>
+    );
+  }
+  if (state.status === "error") {
+    return <p className="hello-world-error">Could not reach hello-world</p>;
+  }
 
   const { message, version, caller } = state.data;
 
   return (
-    <section>
-      <h1>Hello World</h1>
-      <p>{message}</p>
-      <p>hello-world {version}</p>
-      {caller && <p>{callerSummary(caller)}</p>}
-    </section>
+    <Panel title="Hello" className="hello-world-page">
+      <h1 className="hello-world-heading">Hello World</h1>
+      <p className="hello-world-greeting">{message}</p>
+      <p className="hello-world-version">hello-world {version}</p>
+      {caller && <p className="hello-world-caller">{callerSummary(caller)}</p>}
+    </Panel>
   );
 }
 

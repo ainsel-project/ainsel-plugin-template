@@ -1,8 +1,8 @@
-// The plugin's own backend, reached the way the console reaches it: through
-// the AInsel hub proxy, which mounts this plugin's API under
-// /api/v1/plugins/<plugin id>/api. The path is therefore absolute-from-origin
-// and needs no configuration — the same code works when the plugin is run
-// standalone behind that proxy.
+// What the plugin's own backend answers, and the one client call it needs. The
+// path is never written out with a prefix here: the console's api client is
+// already bound to /api/v1/plugins/<plugin id>/api, so a path in this template is
+// always relative to that mount, and the same code works standalone behind the
+// hub proxy.
 
 // Group is one of the caller's groups as the hub resolved it, and mirrors
 // hub.Group on the Go side. A group id the hub does not know has an empty name.
@@ -43,15 +43,9 @@ export interface HelloResponse {
   lastInvocation?: Invocation;
 }
 
-// fetchHello calls GET /api/v1/plugins/hello-world/api/hello, greeting the agent
-// named by `agent` when one is given. It rejects when the request fails or
-// the backend answers with an error status, so callers show their own error
-// state.
-export async function fetchHello(agent?: string): Promise<HelloResponse> {
-  const query = agent ? `?agent=${encodeURIComponent(agent)}` : "";
-  const response = await fetch(`/api/v1/plugins/hello-world/api/hello${query}`);
-  if (!response.ok) {
-    throw new Error(`hello-world API responded ${response.status}`);
-  }
-  return (await response.json()) as HelloResponse;
+// HelloApi is the slice of the SDK's HttpClient this template uses: a GET on the
+// plugin's own API, answered with the hello reply. The console builds the real
+// one; naming the slice here is what lets the hook be handed a fake.
+export interface HelloApi {
+  get(path: string, init?: { query?: Record<string, string> }): Promise<HelloResponse>;
 }

@@ -8,7 +8,8 @@ patterns live in `internal/server/server.go`:
 | `/ainsel-plugin.json` | GET (HEAD too) | The embedded manifest, byte for byte, `application/json` — the hub compares and stores this body, so it is never re-encoded. |
 | `/healthz` | GET (HEAD too) | `ok` — the liveness and readiness probe target. |
 | `/ui/*` | GET (HEAD too) | The embedded UI bundle. Directories are 404, never listed. |
-| `/api/hello` | GET (HEAD too) | `{ "message": …, "version": … }`, plus `caller` and `lastInvocation` when there is a caller to report — see below. |
+| `/skills/*` | GET (HEAD too) | The skill documents the manifest declares, as `text/markdown` — the hub fetches each `skills[].path` from here. Directories are 404, never listed. |
+| `/api/hello` | GET (HEAD too) | `{ "message": …, "version": … }`, plus `caller` and `lastInvocation` when there is a caller to report. Needs `X-Ainsel-Credential`; without one it answers `401 {"error":"missing credential"}` — see below. |
 | `/mcp` | any method | The MCP endpoint: mounted without a method pattern, because the streamable-HTTP transport uses GET, POST and DELETE on this one path. |
 
 Anything else is a 404: a plugin owns its namespace and has nothing to fall
@@ -35,10 +36,15 @@ proxies to ([structure.md](structure.md)).
 
 ## GET /api/hello
 
-The one example route, mirroring the MCP tool:
+The one example route, mirroring the MCP tool. It answers a question about the
+caller, so it starts by asking whether there is one ([The 401
+rule](#the-401-rule-no-credential-no-answer)): a request with no
+`X-Ainsel-Credential` is a `401`, not a greeting from the plugin itself.
 
 - `?agent=<name>` → `{"message":"Hello, <name>!","version":"0.1.0"}`
-- no `agent` → `{"message":"Hello from hello-world!","version":"..."}`
+- no `agent`, caller has a name → `{"message":"Hello, <username>!",…}` with
+  `caller`
+- no `agent`, no caller to greet → `{"message":"Hello from hello-world!",…}`
 - `HEAD` → the same route answers, 200 with no body (ServeMux routes `HEAD` to
   the `GET` pattern)
 - any other method → 405 with `Allow: GET, HEAD` (the route pattern
@@ -50,15 +56,17 @@ startup, so the manifest, this route and the MCP endpoint can never disagree.
 Two fields appear only when there is something to report:
 
 - **`caller`** — `{ "username": …, "groups": [ {id, name, role} ] }`, read from
-  the context the hub forwarded. Absent when no caller came with the request,
-  which is what a standalone run looks like. The subject, the permissions and
-  the admin flag are left out on purpose: the reply carries a greeting, and a
-  caller who wants their own identity can ask
-  `GET /api/v1/plugin-context` — which the hub answers for the plugin's own
-  credential too.
+  the context the hub forwarded. Absent when the hub described no caller: a
+  context that is missing or undecodable is no caller, and an agent's call never
+  carries one. The subject, the permissions and the admin flag are left out on
+  purpose: the reply carries a greeting, and a caller who wants their own
+  identity can ask `GET /api/v1/plugin-context` — which the hub answers for the
+  plugin's own credential too.
 - **`lastInvocation`** — the most recent run of the agent named by `?agent=`,
-  read from the hub. Absent when there was no agent to look up, no credential
-  to look up as, no hub to ask, or nothing the caller is allowed to see.
+  read from the hub. Absent when there was no agent to look up, no hub to ask,
+  or the hub answered that this caller may not see that agent (or that it is not
+  there). A hub that did not answer at all is not a missing field: that is a
+  502.
 
 Those two fields are the reason `internal/hub/` exists, and they are the whole
 point of the rest of this page.
@@ -81,12 +89,13 @@ header a caller could have forged or smuggled — `Authorization`, `Cookie`,
 |---|---|
 | `X-Ainsel-Plugin-Id` | The plugin id the hub routed by. |
 | `X-Ainsel-Forwarded-Prefix` | `/api/v1/plugins/<id>/<surface>` — the mount it came through. The request path is already rewritten to the plugin-relative one (`/api/hello`, not the mount), so this is only for building a URL back out. |
-| `X-Ainsel-Credential` | `ainselp_<jwt>` — a short-lived credential for calling the hub back. **api and mcp requests made by an authenticated user only.** |
-| `X-Ainsel-Context` | The caller, as JSON in base64url without padding. Same condition. |
+| `X-Ainsel-Credential` | `ainselp_<jwt>` — a short-lived credential standing for the caller, for calling the hub back. **api and mcp requests made by an authenticated user, and every MCP call the hub makes for an agent** (there it is kind `agent`, subject `agent:<name>`). |
+| `X-Ainsel-Context` | The caller, as JSON in base64url without padding. Same condition as the credential, less the agent's call: the hub sends no context for an agent. |
+| `X-Ainsel-Invocation-Id` | The agent invocation an MCP call belongs to, `^[A-Za-z0-9._:-]{1,128}$`. Only on the calls the hub makes for an agent, and absent when the runtime sent none ([mcp.md](mcp.md)). |
 
 So a header that arrives with an `X-Ainsel-` prefix came from the hub, and its
-absence is normal: a request with no user behind it (and a plugin run on its
-own) has neither.
+absence is normal: a request with no user behind it (and a plugin run on its own)
+carries none of them.
 
 `X-Ainsel-Context` decodes to:
 
@@ -111,6 +120,34 @@ undecodable header as "no caller" — never a 500, because the plugin does not
 own that header and must not blame the caller for it. The MCP endpoint stages
 the same caller onto the tool call's context, so a tool can greet the caller
 too.
+
+### The 401 rule: no credential, no answer
+
+A route that answers a question about the caller has exactly one honest answer
+when the caller's credential is missing: `401` with
+`{"error":"missing credential"}`. That is the platform's rule for every plugin
+backend, and `internal/api/hello.go` is the three lines of it:
+
+```go
+credential := hub.CredentialFromRequest(r)
+if credential == "" {
+    missingCredential(w)   // 401 {"error":"missing credential"}
+    return
+}
+```
+
+The wrong answer is the tempting one: carry on and reply as the plugin itself.
+The request then succeeds, the page renders, and what is in it is whatever the
+plugin's own identity may see — which reads to the reader exactly like what
+*they* may see. So a plugin never falls back to its own identity for a question
+about somebody else; it says it has no caller and stops.
+
+A credential with no usable context is a different case, and it is not a
+failure: `X-Ainsel-Context` is the hub's description of the caller, and a value
+this plugin cannot decode is no description. The route still answers `200`, with
+no `caller` field — the greeting needs no context, and a caller it cannot read is
+no reason to fail the request. The credential is the part that has to be there,
+because it is the part that makes a later call to the hub a call the hub accepts.
 
 ### The credential, and calling the hub back
 
@@ -148,14 +185,19 @@ on your credential. In summary:
 
 | Routes | Permission needed |
 |---|---|
-| `GET /api/v1/plugin-context`, `POST /api/v1/plugin-context/visible` | none — a plugin always sees its own caller context |
+| `GET /api/v1/plugin-context` | none — a plugin always sees its own caller context |
+| `POST /api/v1/plugin-context/visible` | the `:read` permission of the resource type asked about |
 | `agents`, `agent-images`, `connectors`, `triggers`, `mcp-servers`, `personas`, `skills` | `<resource>:read` / `<resource>:write` |
 | `invocations`, events and errors, `observability`, `stats`, `queue` | `invocations:read` / `observability:read`, read-only |
 | everything else | not available to a plugin credential (403) |
 
-A route you may reach but lack the permission for is a 403 naming the
-permission. Every non-GET write you do make is audited as *user via plugin*
-against the plugin id.
+A route you may reach but lack the permission for is a
+`403 {"error":"plugin lacks permission <perm>"}`; a route outside the table is a
+`403 {"error":"route not available to plugin credentials"}`, and a path that
+`path.Clean` would rewrite (`..`, `.`, `//`) is not in the table at all. Every
+non-GET/HEAD call you do make is audited as `plugin_api_write`, with the caller's
+subject and `<pluginId> <METHOD> <path>` — a write through this credential is a
+public statement, so declare the permissions you use and nothing more.
 
 ### Visibility: filter by the caller
 
@@ -170,6 +212,18 @@ filtered per caller.
   `agent-image`, `connector`, `trigger`, `mcp-server`, `persona`, `skill`
   (1–500 names), and the answer is `{"visible":[…]}`, deduped, in the order you
   asked. You need that resource's `:read` permission to ask.
+
+  ```
+  POST <hubURL>/api/v1/plugin-context/visible
+  Authorization: Bearer <X-Ainsel-Credential>
+
+  {"resourceType":"agent","names":["a1","a2","a3"]}
+  → {"visible":["a1"]}
+  ```
+
+  Then return exactly what the hub listed. Your own records are not the filter:
+  a name the hub did not list is a name this caller does not get, whether or not
+  your database has it.
 - **Background (no user behind the call):** there is no forwarded credential to
   reuse, so the plugin mints its own —
   `POST /api/internal/plugins/<id>/credentials`. That endpoint answers *only*
@@ -179,17 +233,51 @@ filtered per caller.
   `{"token":"ainselp_…","expiresAt":"<RFC3339>"}`, and the credential it mints
   is kind `plugin`, subject `plugin:<id>`, and carries **only the groups listed
   in `spec.groupAccess`** (chart value `plugin.groupAccess`) as a `writer` in
-  each. Use that token the same way — bearer, 5 minutes, then mint another —
-  and call `POST /api/v1/plugin-context/visible` with it to decide what a
-  background job may touch.
+  each — with none granted it reads only public resources, which is the correct
+  default rather than a broken install. That identity is what makes background
+  work a question an admin can answer: "this plugin reconciles agents, grant it
+  these groups".
 
-Nothing in the template mints a background credential yet: the hello-world has
+**Both credentials last five minutes.** The per-request one is minted for the
+request and expires; the background one comes back with an `expiresAt` for the
+same reason. Fetch one when you need it — per job, per request — rather than
+caching it aggressively and finding out mid-call that it is gone. Neither ever
+belongs in a database, a log line or an error message.
+
+### The test that proves you asked
+
+Filtering by the caller is easy to intend and easy to get quietly wrong, so the
+test is the part that makes it real. AInsel ships one written to be copied:
+`visibility_test.go` in the `hello` fixture
+([`services/hub/internal/plugintest/hello/`](https://github.com/ainsel-project/ainsel/blob/main/services/hub/internal/plugintest/hello/))
+— "it needs nothing from this package except `New`, so paste it next to your
+handler and change the names".
+
+It runs a fake hub with a small group model — one credential may read `a1`,
+another `a1` and `a2`, nobody may read `a3` — and asserts both halves: the answer
+contains nothing the hub did not list, **and** the hub was asked with the
+caller's bearer, exactly once. The second assertion is the one that catches the
+real bug: a handler that answers from the plugin's own identity passes the first
+half and fails that one.
+
+Nothing in the template lists platform resources yet — `GET /api/hello` reads one
+agent's last invocation through the hub with the request's own credential, which
+is the same rule applied to a single row — so `visibility_test.go` has no route
+here to guard. Copy it in beside the first route that lists anything.
+
+Nothing in the template mints a background credential either: the hello-world has
 no background work to do, so `internal/hub/` stops at the per-request client.
 
 ## Adding a route
 
-1. Write the handler in `internal/api/` with its table-driven test.
+1. Write the handler in `internal/api/` with its table-driven test, and answer
+   `401 {"error":"missing credential"}` when `hub.CredentialFromRequest` comes
+   back empty.
 2. Mount it in `internal/server/server.go` under the `api.basePath` prefix.
 3. Read the caller with `hub.CallerFromRequest`; call back with
    `hub.CredentialFromRequest` and the client from `hub.NewClient(os.Getenv("HUB_URL"))`.
-   Treat "no caller", "no credential" and "no hub" as answers, not failures.
+   Treat "no caller", "no credential" and "no hub" as answers, not failures —
+   except where the route is about the caller, where "no credential" is a 401.
+4. If it lists anything of the caller's, filter it through
+   `POST /api/v1/plugin-context/visible` and copy `visibility_test.go` next to
+   the handler.
