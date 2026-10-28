@@ -116,8 +116,10 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
   hello-world has no background work, so `internal/hub/` only carries the
   per-request client ([backend.md](backend.md)).
 - **A cost figure for a run** — the per-run cost a plugin can reach goes back 7
-  days at most, and hello-world shows no cost rather than a window it cannot
-  name: [issue #11](https://github.com/ainsel-project/ainsel-plugin-template/issues/11).
+  days at most, and only per event: one event that dispatched several runs
+  carries one cost figure for all of them. hello-world shows no cost rather
+  than a window it cannot name:
+  [issue #11](https://github.com/ainsel-project/ainsel-plugin-template/issues/11).
 
 The full list of such gaps is [open-contracts.md](open-contracts.md), and the
 contract they are measured against is AInsel's own
