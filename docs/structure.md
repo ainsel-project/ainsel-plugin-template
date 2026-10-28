@@ -32,7 +32,7 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
 │   ├── api/hello.go          GET /api/hello — {message, version} plus caller and
 │   │                         lastInvocation when there is a caller to report, and
 │   │                         401 {"error":"missing credential"} when the request
-│   │                         carries none; ?agent=<name> → "Hello, <name>!";
+│   │                         carries none; ?agent=<id> → "Hello, <id>!";
 │   │                         hello_test.go covers it
 │   ├── hub/caller.go         the caller the hub forwards in X-Ainsel-Context and
 │   │                         the invocation id it forwards in
@@ -60,7 +60,8 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
 │   ├── src/useHello.ts       loading/error/ok state for the fetch, reloads on
 │   │                         agent change, ignores superseded responses
 │   ├── src/HelloPage.tsx     the manifest's page "/"
-│   ├── src/HelloAgentPanel.tsx  the `agent.panel` slot (props: { agentName })
+│   ├── src/HelloAgentPanel.tsx  the `agent.panel` slot (props: { agentName } —
+│   │                         the agent's id, not its display name)
 │   └── src/*.test.tsx        vitest + testing-library; bundle.test.ts rebuilds
 │                             dist and asserts React is not in it
 ├── ui/dist/                  built bundle, embedded by assets.go; only

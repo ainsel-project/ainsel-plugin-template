@@ -8,6 +8,10 @@ import type { HelloResponse } from "./api";
 // The panel reaches the backend through the SDK context's api client, like the
 // page does; each test decides whether that call answers — with or without the
 // last invocation the hub was able to report — is refused, or fails at all.
+//
+// The slot hands the panel the agent's id (`metadata.name`), not its display name
+// (docs/ui.md §Slot props), so every fixture here is shaped like one: the value is
+// a key the backend replays to the hub, and a panel must not render it as a label.
 function answers(body: HelloResponse) {
   get.mockResolvedValue(body);
 }
@@ -30,32 +34,45 @@ beforeEach(() => {
 });
 
 describe("HelloAgentPanel", () => {
-  it("greets the agent the slot named, through the api client", async () => {
-    answers({ message: "Hello, builder!", version: "0.1.0" });
+  it("greets the agent the slot names by id, through the api client", async () => {
+    answers({ message: "Hello, a-5950e4c3!", version: "0.1.0" });
 
-    render(<HelloAgentPanel agentName="builder" />);
+    render(<HelloAgentPanel agentName="a-5950e4c3" />);
 
-    expect(await screen.findByText("Hello, builder!")).toBeDefined();
-    // The agent name reaches the API as the `agent` query parameter, on the path
-    // the console's client already mounts at this plugin's api.
-    expect(get).toHaveBeenCalledWith("/hello", { query: { agent: "builder" } });
+    expect(await screen.findByText("Hello, a-5950e4c3!")).toBeDefined();
+    // The agent id reaches the API as the `agent` query parameter — the value the
+    // hub filters invocations by — on the path the console's client already mounts
+    // at this plugin's api.
+    expect(get).toHaveBeenCalledWith("/hello", { query: { agent: "a-5950e4c3" } });
     // Without an invocation to report, the panel says nothing about one.
     expect(screen.queryByText(/Last run/)).toBeNull();
   });
 
+  it("titles the panel with the plugin's own label, not the agent id", async () => {
+    // An id is what you look an agent up with, not what you call it: a heading of
+    // `a-5950e4c3` is the slot contract leaking into the UI. A plugin that wants
+    // the display name fetches the agent by id with `hub`.
+    answers({ message: "Hello, a-5950e4c3!", version: "0.1.0" });
+
+    render(<HelloAgentPanel agentName="a-5950e4c3" />);
+    await screen.findByText("Hello, a-5950e4c3!");
+
+    expect(screen.getByRole("heading").textContent).toBe("Hello");
+  });
+
   it("shows the last run through the primitives", async () => {
     answers({
-      message: "Hello, builder!",
+      message: "Hello, a-5950e4c3!",
       version: "0.1.0",
       lastInvocation: {
         id: "inv-1",
-        agentName: "builder",
+        agentName: "a-5950e4c3",
         status: "succeeded",
         startTime: "2026-10-23T09:00:00Z",
       },
     });
 
-    render(<HelloAgentPanel agentName="builder" />);
+    render(<HelloAgentPanel agentName="a-5950e4c3" />);
 
     // The hub's own words: the status and the start time are shown as they come
     // back, because what the statuses are is the hub's to define. The sentence
@@ -78,7 +95,7 @@ describe("HelloAgentPanel", () => {
     // caller here to greet and no invocation to name.
     get.mockRejectedValue(Object.assign(new Error("missing credential"), { status: 401 }));
 
-    render(<HelloAgentPanel agentName="builder" />);
+    render(<HelloAgentPanel agentName="a-5950e4c3" />);
 
     // `role="alert"` is what the real Notice sets for the err variant, so this
     // asserts the attribute the console's primitive actually carries.
@@ -90,7 +107,7 @@ describe("HelloAgentPanel", () => {
   it("reports when the backend cannot be reached", async () => {
     get.mockRejectedValue(new Error("network down"));
 
-    render(<HelloAgentPanel agentName="builder" />);
+    render(<HelloAgentPanel agentName="a-5950e4c3" />);
 
     expect(await screen.findByText("Could not reach hello-world")).toBeDefined();
   });
@@ -99,18 +116,18 @@ describe("HelloAgentPanel", () => {
     // The panel is mounted inside the console's agent page, among the console's
     // own classes: an unprefixed one would collide with them.
     answers({
-      message: "Hello, builder!",
+      message: "Hello, a-5950e4c3!",
       version: "0.1.0",
       lastInvocation: {
         id: "inv-1",
-        agentName: "builder",
+        agentName: "a-5950e4c3",
         status: "succeeded",
         startTime: "2026-10-23T09:00:00Z",
       },
     });
 
-    const { container } = render(<HelloAgentPanel agentName="builder" />);
-    await screen.findByText("Hello, builder!");
+    const { container } = render(<HelloAgentPanel agentName="a-5950e4c3" />);
+    await screen.findByText("Hello, a-5950e4c3!");
 
     const emitted = emittedClasses(container);
     expect(emitted.length).toBeGreaterThan(0);
@@ -124,7 +141,7 @@ describe("HelloAgentPanel", () => {
     // panel owns, because the real Notice takes no className of its own.
     get.mockRejectedValue(Object.assign(new Error("missing credential"), { status: 401 }));
 
-    const { container } = render(<HelloAgentPanel agentName="builder" />);
+    const { container } = render(<HelloAgentPanel agentName="a-5950e4c3" />);
     await screen.findByTestId("notice");
 
     const emitted = emittedClasses(container);

@@ -87,11 +87,12 @@ stylesheet and still gets the spacing wrong.
 ```tsx
 import { Panel, Tag } from "@ainsel/plugin-sdk";
 
+// `agentName` is the agent's id — a key for the API, not a label for the page.
 // The data comes from the plugin's own API — see below.
 export function HelloAgentPanel({ agentName }: { agentName: string }) {
   return (
     <Panel title="Hello">
-      {agentName} <Tag>hello-world</Tag>
+      <Tag>hello-world</Tag> for <code>{agentName}</code>
     </Panel>
   );
 }
@@ -176,6 +177,24 @@ Each v1 slot renders your component with exactly these props (the console's
 | `agent.panel` | Agent detail, one tab per contributing plugin | `{ agentName: string }` |
 | `persona.panel` | Persona detail, one tab per contributing plugin | `{ personaId: string }` |
 
+In both agent slots `agentName` is the agent's **id** — its resource
+`metadata.name`, e.g. `a-5950e4c3` — and not its display name. That is the value
+every agent-facing hub route takes (`GET /api/v1/invocations?agent=<id>`, the
+`names` of `POST /api/v1/plugin-context/visible`), so it goes straight into a
+lookup. The display name is not one: it is editable, not guaranteed unique, and
+no API resolves it, so the host does not pass it. When the UI needs to show one,
+fetch the agent by id with `hub` and read its `name`. `persona.panel` already
+names its identity `personaId` — every identity a slot hands out is a resource
+id, whatever the prop is called.
+
+Consoles older than this rule hand `agent.panel` the display name instead, and a
+display name resolves nothing. A plugin that has to work on one of those resolves
+the value itself: use it as an id if an agent has that id, else as a display name
+if exactly one agent has it, else render nothing. The template does not carry that
+fallback — it takes the documented contract, so on an older console the greeting
+still renders and the last run is simply absent
+([open-contracts.md](open-contracts.md)).
+
 **Page components get no props at all** — only slot components receive the
 props above. Nothing else is handed to your code: no transcript, no scope
 filters, no access to data you have to fetch yourself (see
@@ -183,8 +202,11 @@ filters, no access to data you have to fetch yourself (see
 
 A slot with no contributing plugin renders nothing at all — no wrapper element;
 plugins contributing to one slot render in plugin-id order. The template fills
-`agent.panel` with `HelloAgentPanel({ agentName })`, which greets that agent
-through the plugin's own API — called with `api`, not with a path.
+`agent.panel` with `HelloAgentPanel({ agentName })`, which sends that id to the
+plugin's own API as `?agent=` — the value the hub filters invocations by — and
+titles itself with the plugin's own name rather than the id, because an id is
+what you look an agent up with, not what you call it. Details:
+[backend.md](backend.md).
 
 ## States you must handle
 

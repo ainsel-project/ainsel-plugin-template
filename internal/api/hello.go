@@ -46,12 +46,13 @@ type errorResponse struct {
 	Error string `json:"error"`
 }
 
-// Hello returns the handler for GET /api/hello: it greets the agent named by the
-// `agent` query parameter, and failing that the caller the hub forwarded, and
-// failing both reports where the greeting came from. version is the plugin's own
-// version, so the console can show which build answered. client is the hub to ask
-// about the named agent; nil means there is no hub to ask, and the greeting is all
-// there is.
+// Hello returns the handler for GET /api/hello: it greets the agent identified by
+// the `agent` query parameter — an agent id (`metadata.name`), which is what the
+// hub matches agents by and what the `agent.panel` slot hands the plugin — and
+// failing that the caller the hub forwarded, and failing both reports where the
+// greeting came from. version is the plugin's own version, so the console can show
+// which build answered. client is the hub to ask about that agent; nil means there
+// is no hub to ask, and the greeting is all there is.
 //
 // A request has to carry the credential the hub minted for the caller. One that does
 // not — a curl against a plugin run on its own, or a caller who slipped past the

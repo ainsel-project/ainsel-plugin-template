@@ -103,6 +103,8 @@ func (c *Client) GetJSON(ctx context.Context, credential, path string, query url
 }
 
 // Invocation is one row of the hub's invocation list: an agent run, and how it went.
+// AgentName is the agent's id (`metadata.name`) — the hub names agents by id here, as
+// every other agent-facing route does, and as the `agent.panel` slot does.
 type Invocation struct {
 	ID        string `json:"id"`
 	AgentName string `json:"agentName"`
@@ -114,8 +116,9 @@ type Invocation struct {
 const invocationsPath = "/api/v1/invocations"
 
 // LastInvocation returns the most recent invocation of one agent, or nil when the
-// agent has none. The hub answers with the list newest first, so the row asked for is
-// the first one it sends and the limit says one is enough.
+// agent has none. `agent` is the agent's id (`metadata.name`) — the hub's `?agent=`
+// filter resolves ids, not display names. The hub answers with the list newest first,
+// so the row asked for is the first one it sends and the limit says one is enough.
 //
 // What the credential allows is what comes back: a caller who cannot read that agent
 // gets a *StatusError with Code 403, which is an answer rather than a failure.

@@ -28,7 +28,11 @@ a copy: the template imports `shared/api/plugin` from AInsel's Go module
 (`github.com/ainsel-project/ainsel/shared/api`, pinned in `go.mod`), so the
 rules enforced here are the ones the hub enforces there. Where a page here
 and one of those two disagree, those two are right and this page is stale —
-say so, and the page gets fixed.
+say so, and the page gets fixed. One page runs ahead of that commit: the slot
+catalogue here states that `agentName` is the agent's id in both agent slots,
+which is the contract AInsel decided in
+[ainsel#170](https://github.com/ainsel-project/ainsel/issues/170) and is merging
+in [ainsel#171](https://github.com/ainsel-project/ainsel/pull/171) — see #13 below.
 
 Each open gap below is an issue in this repo labelled `blocked-on-ainsel`,
 stating the missing contract and what the hello-world adds once it exists.
@@ -38,13 +42,17 @@ stating the missing contract and what the hello-world adds once it exists.
 | Contract | Issue | What hello-world adds then |
 |---|---|---|
 | **The AInsel manifest package as a published Go module** — `internal/manifest/` is vendored from AInsel's `shared/api/plugin`, because no AInsel Go module is importable yet | [#7](https://github.com/ainsel-project/ainsel-plugin-template/issues/7) | Nothing but the swap: delete the vendored package and import `shared/api/plugin`. The rules it pins stay identical, so this is a dependency change, not a behaviour one |
-| **Per-run cost beyond 7 days** — the only cost figure a plugin can reach per run is `GET /api/v1/observability/metrics/tokens/by-event`, which takes `range` `1h\|6h\|24h\|7d` (`tokens/by-subject` takes the same `range`; only the `tokens/timeseries` sparkline is fixed at 24 h), and invocation records carry no cost. The 7-day window is now honest — `task_conversations`, `invocations` and `task_logs` all prune at 7 days (AInsel `20ff276`), so `range=7d` returns what it names, and rows carry `costReported` to tell an unreported figure from a measured zero. Two gaps remain: cost older than 7 days is unrecoverable, so a work view with a 30-day window cannot fill its own cost column; and `by-event` aggregates every run of one event into a single row, so an event that dispatched several runs cannot attribute cost to a single run at all | [#11](https://github.com/ainsel-project/ainsel-plugin-template/issues/11) | Nothing today: hello-world shows no cost, which is the honest state. The first plugin that wants one queries `range=7d` and shows cost only where the response attributes it: no row, or `costReported: false`, means unknown — never `$0`; an event with several runs keeps its cost at event level, those runs' own cost stays unknown, and the item total is marked partial — until AInsel answers cost per invocation over an arbitrary window |
+| **Per-run cost beyond 7 days** — the only cost figure a plugin can reach per run is `GET /api/v1/observability/metrics/tokens/by-event`, which takes `range` `1h\|6h\|24h\|7d` (`tokens/by-subject` takes the same `range`; only the `tokens/timeseries` sparkline is fixed at 24 h), and invocation records carry no cost. A work view with a 30-day window cannot fill its own cost column | [#11](https://github.com/ainsel-project/ainsel-plugin-template/issues/11) | Nothing today: hello-world shows no cost, which is the honest state. The first plugin that wants one queries `range=7d`, shows cost for the runs inside that window, and marks anything older unknown rather than `$0` — until AInsel answers cost per invocation or event over an arbitrary window |
+| **The agent identity `agent.panel` hands out** — every AInsel released today fills `agent.panel` with the agent's **display name** (`Spec.DisplayName`) while `invocation.panel` fills its `agentName` with the agent's **id** (`metadata.name`), the value every agent-facing route resolves. Display names are editable, not guaranteed unique, and no API resolves them, so a panel that treats `agentName` as an identity finds nothing. The contract is now decided and implemented upstream — [ainsel#170](https://github.com/ainsel-project/ainsel/issues/170) / [ainsel#171](https://github.com/ainsel-project/ainsel/pull/171): `agentName` is the id in both slots, documented in the slot catalogue. What is still missing is a released AInsel carrying it | [#13](https://github.com/ainsel-project/ainsel-plugin-template/issues/13) | Nothing to add: the template already takes the documented contract — `HelloAgentPanel` passes `agentName` to the hub as `?agent=` and titles itself with the plugin's own name, so an id never renders as a label. What is still owed is the release note: until a console carrying the fix is the oldest this template supports, an older console hands the panel a display name, the hub resolves no agent by it, and the panel shows the greeting with no last run. Move to Resolved when that release is the minimum supported |
 
 ## Reading the gaps
 
-The practical effect today: nothing here claims to know what a run
-older than the retention window cost (#11). Everything else the hello-world needs
-is defined, and used.
+The practical effect today: the manifest parser is a copy rather than an import,
+so a rule change is a re-vendor (#7); nothing here claims to know what a run
+older than the retention window cost (#11); and the agent id `agent.panel` hands
+out is a display name on every console shipped so far, so the template's own
+panel shows no last run there (#13). Everything else the hello-world needs is
+defined, and used.
 
 Same rule, same label: if you extend this template and hit an undefined
 contract, open the issue first, leave the code out, and say so in the issue

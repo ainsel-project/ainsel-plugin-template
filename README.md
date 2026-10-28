@@ -47,9 +47,9 @@ every integration point whose AInsel contract is defined today:
   `GET /ainsel-plugin.json` and parsed + validated again at startup.
 - **Page** `/` ("Hello", nav section "Plugins") rendered by the exported
   `HelloPage` component.
-- **Slot** `agent.panel` filled by `HelloAgentPanel`, which greets the agent
-  the slot hands it.
-- **Backend API** `GET /api/hello?agent=<name>` returning
+- **Slot** `agent.panel` filled by `HelloAgentPanel`, which greets the agent the
+  slot hands it — by id (`metadata.name`), the value the hub looks agents up by.
+- **Backend API** `GET /api/hello?agent=<id>` returning
   `{ "message": …, "version": … }` — plus the caller the hub forwarded and that
   agent's last invocation, read from the hub with the request's own credential.
   Without that credential it answers `401 {"error":"missing credential"}`
