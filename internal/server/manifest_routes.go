@@ -6,7 +6,7 @@ import (
 	"io/fs"
 	"strings"
 
-	"github.com/ainsel-project/ainsel-plugin-template/internal/manifest"
+	pluginapi "github.com/ainsel-project/ainsel/shared/api/plugin"
 )
 
 // The paths New mounts, written down a second time for the startup cross-check
@@ -46,7 +46,7 @@ const (
 // manifest and the patterns in New. All problems are joined into one error, so
 // a copier who renamed three paths fixes them in one edit instead of one per
 // restart.
-func CheckManifestRoutes(m *manifest.Manifest, skills fs.FS) error {
+func CheckManifestRoutes(m *pluginapi.Manifest, skills fs.FS) error {
 	var errs []error
 
 	switch {

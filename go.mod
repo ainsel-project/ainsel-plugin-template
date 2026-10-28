@@ -1,8 +1,11 @@
 module github.com/ainsel-project/ainsel-plugin-template
 
-go 1.26
+go 1.26.1
 
-require github.com/mark3labs/mcp-go v1.2.1
+require (
+	github.com/ainsel-project/ainsel/shared/api v0.0.0-20261027195249-68f15d2171b6
+	github.com/mark3labs/mcp-go v1.2.1
+)
 
 require (
 	github.com/google/jsonschema-go v0.4.2 // indirect
@@ -10,5 +13,5 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.2 // indirect
 	github.com/spf13/cast v1.7.1 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
-	golang.org/x/text v0.14.0 // indirect
+	golang.org/x/text v0.40.0 // indirect
 )

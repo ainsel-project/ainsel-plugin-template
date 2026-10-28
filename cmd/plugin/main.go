@@ -16,9 +16,9 @@ import (
 
 	plugintemplate "github.com/ainsel-project/ainsel-plugin-template"
 	"github.com/ainsel-project/ainsel-plugin-template/internal/hub"
-	"github.com/ainsel-project/ainsel-plugin-template/internal/manifest"
 	"github.com/ainsel-project/ainsel-plugin-template/internal/mcp"
 	"github.com/ainsel-project/ainsel-plugin-template/internal/server"
+	pluginapi "github.com/ainsel-project/ainsel/shared/api/plugin"
 )
 
 // shutdownTimeout bounds the graceful shutdown, so a stuck request cannot hold
@@ -49,7 +49,7 @@ func run() error {
 	// Parse the embedded manifest once, at startup: a template whose manifest
 	// does not validate is broken at its root, and the version the API reports
 	// comes from it so the two can never disagree.
-	m, err := manifest.Parse(plugintemplate.ManifestJSON)
+	m, err := pluginapi.Parse(plugintemplate.ManifestJSON)
 	if err != nil {
 		return fmt.Errorf("embedded manifest is invalid: %w", err)
 	}
