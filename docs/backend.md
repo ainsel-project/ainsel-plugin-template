@@ -41,7 +41,9 @@ caller, so it starts by asking whether there is one ([The 401
 rule](#the-401-rule-no-credential-no-answer)): a request with no
 `X-Ainsel-Credential` is a `401`, not a greeting from the plugin itself.
 
-- `?agent=<name>` → `{"message":"Hello, <name>!","version":"0.1.0"}`
+- `?agent=<id>` → `{"message":"Hello, <id>!","version":"0.1.0"}` — an agent id
+  (`metadata.name`), which is what the hub matches agents by and what the
+  `agent.panel` slot hands the plugin
 - no `agent`, caller has a name → `{"message":"Hello, <username>!",…}` with
   `caller`
 - no `agent`, no caller to greet → `{"message":"Hello from hello-world!",…}`
@@ -62,7 +64,7 @@ Two fields appear only when there is something to report:
   purpose: the reply carries a greeting, and a caller who wants their own
   identity can ask `GET /api/v1/plugin-context` — which the hub answers for the
   plugin's own credential too.
-- **`lastInvocation`** — the most recent run of the agent named by `?agent=`,
+- **`lastInvocation`** — the most recent run of the agent identified by `?agent=`,
   read from the hub. Absent when there was no agent to look up, no hub to ask,
   or the hub answered that this caller may not see that agent (or that it is not
   there). A hub that did not answer at all is not a missing field: that is a
