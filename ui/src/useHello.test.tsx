@@ -98,7 +98,7 @@ describe("useHello", () => {
 
     rerender({ agent: "ops" });
     expect(result.current).toEqual({ status: "loading" });
-    // One request per agent name, each greeting the agent it is asking about.
+    // One request per agent id, each greeting the agent it is asking about.
     expect(pending.map((call) => call.query)).toEqual([
       { agent: "builder" },
       { agent: "ops" },

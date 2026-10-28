@@ -20,8 +20,9 @@ export interface HelloCaller {
 }
 
 // Invocation mirrors hub.Invocation on the Go side: one run of an agent, and how
-// it went. The status is the hub's own word for it, not a set this template
-// defines.
+// it went. `agentName` is the agent's id (`metadata.name`) — the hub names agents
+// by id here, as the `agent.panel` slot does. The status is the hub's own word for
+// it, not a set this template defines.
 export interface Invocation {
   id: string;
   agentName: string;
