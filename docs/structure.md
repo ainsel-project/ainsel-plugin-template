@@ -46,9 +46,6 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
 │   │                         audience `both` in the manifest), streamable HTTP,
 │   │                         stateless; caller and invocation id read off the
 │   │                         request and staged on the tool call's context
-│   └── manifest/manifest.go  the AInsel manifest schema, parser and vocabularies
-│                             (vendored from AInsel shared/api/plugin — issue #7);
-│                             manifest_test.go pins the shipped manifest
 ├── ui/
 │   ├── package.json          pnpm package `hello-world-ui`; react/react-dom are
 │   │                         peer deps
@@ -104,10 +101,14 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
   because the hub's headers are read as optional input (`hub.CallerFromRequest`
   says whether there was a caller) and the hub client is nil when `HUB_URL` is
   empty. A route that cannot answer without a hub is a bug in this template.
-- **The vendored manifest package** is here only because AInsel is not
-  published as a Go module yet. Its header names the exact commit it came
-  from; swapping it for the real import is
-  [issue #7](https://github.com/ainsel-project/ainsel-plugin-template/issues/7).
+- **The manifest parser is AInsel's own package.** The template imports
+  `pluginapi "github.com/ainsel-project/ainsel/shared/api/plugin"` — the same
+  code the hub validates a manifest with, pinned in `go.mod` to an AInsel
+  commit, so a rule change arrives as a dependency bump instead of a silent
+  drift. One note: the `shared/api` module declares `k8s.io/api` and
+  `k8s.io/apimachinery` in its `go.mod` (other packages in it need them);
+  the `plugin` package itself is standard-library-only, so nothing Kubernetes
+  is ever linked into the plugin binary.
 
 ## What is deliberately not in the tree
 
