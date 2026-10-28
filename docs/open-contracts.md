@@ -23,8 +23,10 @@ source of truth:
   SDK, the credential rule and the visibility lookup, naming and audience,
   background work, skills, packaging, signing, and what an uninstall leaves.
 
-Both are verified against AInsel `main` at `cc0738c`, and the vendored manifest
-package (`internal/manifest/`) is copied from the same commit. Where a page here
+Both are verified against AInsel `main` at `cc0738c`. The manifest parser is not
+a copy: the template imports `shared/api/plugin` from AInsel's Go module
+(`github.com/ainsel-project/ainsel/shared/api`, pinned in `go.mod`), so the
+rules enforced here are the ones the hub enforces there. Where a page here
 and one of those two disagree, those two are right and this page is stale —
 say so, and the page gets fixed.
 
@@ -40,8 +42,7 @@ stating the missing contract and what the hello-world adds once it exists.
 
 ## Reading the gaps
 
-The practical effect today: the manifest parser is a copy rather than an import,
-so a rule change is a re-vendor (#7); and nothing here claims to know what a run
+The practical effect today: nothing here claims to know what a run
 older than the retention window cost (#11). Everything else the hello-world needs
 is defined, and used.
 
@@ -55,6 +56,7 @@ Contracts that landed, and what the template does with them now.
 
 | Was | Issue | What landed |
 |---|---|---|
+| The AInsel manifest package as an importable Go module — the template vendored `shared/api/plugin` as `internal/manifest/` because no AInsel Go module was importable | [#7](https://github.com/ainsel-project/ainsel-plugin-template/issues/7) | AInsel is public and `shared/api` is a Go module. The template imports `pluginapi "github.com/ainsel-project/ainsel/shared/api/plugin"` and `internal/manifest/` is gone; the drift pins (`TestShippedManifestIsValid`, `TestShippedManifestRejectsUnknownField` in `internal/server/manifest_routes_test.go`) now assert against the imported package. Pinned to an AInsel commit for now — AInsel has no `shared/api/vX.Y.Z` tag yet; switch `go.mod` to one when it cuts a tag for the module |
 | Scoped credential format and forwarded request headers — how the hub hands the plugin *caller ∩ grants* and how the plugin calls back | [#1](https://github.com/ainsel-project/ainsel-plugin-template/issues/1) | The hub strips `Authorization`, `Cookie`, `X-Ainsel-*` and `X-Forwarded-*` and adds `X-Ainsel-Plugin-Id`, `X-Ainsel-Forwarded-Prefix` and, for api/mcp requests by an authenticated user, `X-Ainsel-Credential` (`ainselp_` JWT, 5 minutes) and `X-Ainsel-Context` (base64url JSON: caller, groups, permissions, invocation id). Landed as `internal/hub/`: the caller is decoded (a bad value is "no caller", never a 500), the credential is replayed as `Authorization: Bearer` against `HUB_URL`. `GET /api/hello` answers with `caller` and, for a named agent, `lastInvocation`; the MCP tool greets the caller by name. Details: [backend.md](backend.md) |
 | The console's SDK, installable — plugin modules could import `@ainsel/plugin-sdk` at runtime but nothing could install it, so no plugin could type-check against it | [#2](https://github.com/ainsel-project/ainsel-plugin-template/issues/2) | `@ainsel/plugin-sdk` is on npm (`1.1.0`), versioned on its own with the minor tracking the plugin API — `@^1.1` for a `pluginApi: "1.1"` manifest, on AInsel 0.3.0 and later. The UI installs it as a dev dependency and is built on it: `usePluginContext()` for the caller, `theme` and `navigate`, the console's primitives instead of plain markup, and `api` for the plugin's own backend — a path built off the console's base URL, so a console under a sub-path works. Details: [ui.md](ui.md) |
 | Map manifest pages to UI components — `ui.pages[]` had no component field, so a page's component could not be declared | [#3](https://github.com/ainsel-project/ainsel-plugin-template/issues/3) | Manifest API 1.1 added `ui.pages[].component` (an exported name, `^[A-Za-z_$][A-Za-z0-9_$]*$`; empty means `default`) and `visibility: "admin"`. The shipped manifest is `1.1` and names `HelloPage` for page `/`, which the console renders at `/p/hello-world`. Details: [manifest.md](manifest.md), [ui.md](ui.md) |

@@ -25,7 +25,7 @@ skill ids, and the prefix of your operator tool names).
 | MCP server identity | `internal/mcp/server.go` → the `pluginName` constant |
 | UI API path | `ui/src/testing/sdk.tsx` → the mounted path `/api/v1/plugins/hello-world/api/hello` in a comment; the code and the paths asserted in `ui/src/useHello.test.tsx` name only the relative `/hello`, since the console's client supplies the prefix |
 | UI package name | `ui/package.json` → `name` |
-| Greeting text and its test expectations | `internal/api/hello.go(_test.go)`, `internal/mcp/server.go(_test.go)`, `internal/server/server_test.go`, `internal/manifest/manifest_test.go`, `ui/src/HelloPage.tsx`, `ui/src/HelloAgentPanel.tsx(.test.tsx)` |
+| Greeting text and its test expectations | `internal/api/hello.go(_test.go)`, `internal/mcp/server.go(_test.go)`, `internal/server/server_test.go`, `ui/src/HelloPage.tsx`, `ui/src/HelloAgentPanel.tsx(.test.tsx)` |
 | README (rewrite it for your plugin) | `README.md` |
 | Image name (a different string — grep for it separately) | `chart/values.yaml` → `image.repository`, `Makefile` → `IMAGE ?=`, `.github/workflows/release.yml` → `IMAGE`, `.github/workflows/ci.yml` → the CI image tag |
 
