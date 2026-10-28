@@ -3,9 +3,8 @@
 `ainsel-plugin.json` is the source of truth: the repo holds it, `assets.go`
 embeds it, the binary serves it byte-for-byte at `GET /ainsel-plugin.json`, and
 AInsel's reconciler fetches and validates it when you install. The same
-package that validates it over there (`internal/manifest/`, vendored from
-AInsel's `shared/api/plugin` on `main` at commit `cc0738c` — see
-[issue #7](https://github.com/ainsel-project/ainsel-plugin-template/issues/7))
+package that validates it over there — AInsel's `shared/api/plugin`, imported
+directly from AInsel's Go module (`pluginapi` in the code) —
 runs here at startup, so an invalid manifest means the plugin refuses to
 start rather than fails to install.
 
@@ -76,7 +75,7 @@ re-checked by the proxy at request time, so the rules are strict:
 - a single trailing `/` is allowed for `api.basePath` only.
 
 A path that passes a lax local check but breaks these rules ships a plugin
-whose routes answer 400 at runtime, which is why the vendored package enforces
+whose routes answer 400 at runtime, which is why the imported package enforces
 all of it at startup.
 
 ## Closed permission vocabulary (v1)
@@ -87,7 +86,7 @@ all of it at startup.
 `skills:read`, `skills:write`, `triggers:read`, `triggers:write`
 
 Sixteen names, grouped by resource, read before write — the same order as
-`manifest.Permissions` in the vendored package. Declare only what you use. The hub enforces the grant on forwarded requests — a forwarded credential
+`pluginapi.Permissions` in AInsel's `shared/api/plugin`. Declare only what you use. The hub enforces the grant on forwarded requests — a forwarded credential
 carries *the caller's permissions ∩ this plugin's approved set*, so a
 permission you never declared is not available to your plugin even to a user
 who holds it. A plugin upgrade that widens the set stays disabled until an
@@ -181,7 +180,7 @@ one, so `server.CheckManifestRoutes` refuses to start the process when a
 
 ## How validation behaves
 
-`manifest.Parse` (in `internal/manifest/manifest.go`):
+`pluginapi.Parse` (AInsel's `shared/api/plugin`, imported from its Go module):
 
 - rejects bodies over **256 KiB** before parsing — plugins are untrusted;
 - rejects anything that is not valid JSON, with the decoder's position;
@@ -192,7 +191,7 @@ one, so `server.CheckManifestRoutes` refuses to start the process when a
   every field to fix at once.
 
 Run it against your own manifest any time: the binary does it at startup, and
-`internal/manifest/manifest_test.go` pins that the shipped manifest parses,
+`internal/server/manifest_routes_test.go` pins that the shipped manifest parses,
 targets a host-compatible `pluginApi`, names real exports for its page and
 slot, declares an audience for its tool, and keeps every skill rule.
 

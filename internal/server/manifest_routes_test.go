@@ -7,28 +7,28 @@ import (
 	"testing/fstest"
 
 	plugintemplate "github.com/ainsel-project/ainsel-plugin-template"
-	"github.com/ainsel-project/ainsel-plugin-template/internal/manifest"
+	pluginapi "github.com/ainsel-project/ainsel/shared/api/plugin"
 )
 
 // routes builds a manifest that declares the paths New mounts, with one field
 // left for a test to break.
-func routes(apiBase, mcpPath, uiEntry string) *manifest.Manifest {
-	m := &manifest.Manifest{ID: "hello-world", DisplayName: "Hello World", Version: "0.1.0", PluginAPI: "1.1"}
+func routes(apiBase, mcpPath, uiEntry string) *pluginapi.Manifest {
+	m := &pluginapi.Manifest{ID: "hello-world", DisplayName: "Hello World", Version: "0.1.0", PluginAPI: "1.1"}
 	if apiBase != "" {
-		m.API = &manifest.APISpec{BasePath: apiBase}
+		m.API = &pluginapi.APISpec{BasePath: apiBase}
 	}
 	if mcpPath != "" {
-		m.MCP = &manifest.MCPSpec{Path: mcpPath}
+		m.MCP = &pluginapi.MCPSpec{Path: mcpPath}
 	}
 	if uiEntry != "" {
-		m.UI = &manifest.UISpec{Entry: uiEntry}
+		m.UI = &pluginapi.UISpec{Entry: uiEntry}
 	}
 	return m
 }
 
 // routesWithSkills is routes with skill declarations added, so a skills case
 // breaks one path and nothing else.
-func routesWithSkills(skills ...manifest.SkillSpec) *manifest.Manifest {
+func routesWithSkills(skills ...pluginapi.SkillSpec) *pluginapi.Manifest {
 	m := routes("/api", "/mcp", "/ui/index.js")
 	m.Skills = skills
 	return m
@@ -36,8 +36,8 @@ func routesWithSkills(skills ...manifest.SkillSpec) *manifest.Manifest {
 
 // declaredSkill is one skills[] entry with its description filled in: the check
 // under test only ever reads the path.
-func declaredSkill(name, path string) manifest.SkillSpec {
-	return manifest.SkillSpec{Name: name, Description: "How to use it", Path: path}
+func declaredSkill(name, path string) pluginapi.SkillSpec {
+	return pluginapi.SkillSpec{Name: name, Description: "How to use it", Path: path}
 }
 
 // testSkills is the skill tree New would serve: the document the shipped
@@ -56,15 +56,15 @@ func testSkills() fs.FS {
 // and every skill it registers has to be a document this binary actually serves
 // at the declared path.
 func TestShippedManifestDeclaresAudienceAndSkill(t *testing.T) {
-	m, err := manifest.Parse(plugintemplate.ManifestJSON)
+	m, err := pluginapi.Parse(plugintemplate.ManifestJSON)
 	if err != nil {
 		t.Fatalf("parse embedded manifest: %v", err)
 	}
 
 	// An agent and an operator may both call the template's one tool, which is
 	// also what a manifest that names no audience means.
-	if got := m.ToolAudience("hello"); got != manifest.AudienceBoth {
-		t.Errorf(`ToolAudience("hello") = %q, want %q`, got, manifest.AudienceBoth)
+	if got := m.ToolAudience("hello"); got != pluginapi.AudienceBoth {
+		t.Errorf(`ToolAudience("hello") = %q, want %q`, got, pluginapi.AudienceBoth)
 	}
 
 	if len(m.Skills) != 1 {
@@ -89,7 +89,7 @@ func TestShippedManifestDeclaresAudienceAndSkill(t *testing.T) {
 func TestCheckManifestRoutes(t *testing.T) {
 	tests := []struct {
 		name       string
-		m          *manifest.Manifest
+		m          *pluginapi.Manifest
 		wantErr    string // substring of the joined error; "" means no error wanted
 		wantAbsent string // substring that must NOT appear in the error
 		// noSkills runs the check on a server that serves no skill tree, which is
@@ -242,7 +242,7 @@ func TestCheckManifestRoutes(t *testing.T) {
 // template actually ships and embeds: it is the worked example every copier
 // starts from, so it has to pass the check its own server applies.
 func TestCheckManifestRoutesShippedManifest(t *testing.T) {
-	m, err := manifest.Parse(plugintemplate.ManifestJSON)
+	m, err := pluginapi.Parse(plugintemplate.ManifestJSON)
 	if err != nil {
 		t.Fatalf("parse embedded manifest: %v", err)
 	}
@@ -256,26 +256,26 @@ func TestCheckManifestRoutesShippedManifest(t *testing.T) {
 // hello-world plugin, target a plugin API the host accepts, name the component
 // its page renders, and fill a known slot.
 func TestShippedManifestIsValid(t *testing.T) {
-	m, err := manifest.Parse(plugintemplate.ManifestJSON)
+	m, err := pluginapi.Parse(plugintemplate.ManifestJSON)
 	if err != nil {
 		t.Fatalf("Parse(shipped manifest) = error, want none: %v", err)
 	}
 	if m.ID != "hello-world" {
 		t.Errorf("manifest ID = %q, want %q", m.ID, "hello-world")
 	}
-	ok, err := manifest.Compatible(m.PluginAPI, manifest.HostAPIVersion)
+	ok, err := pluginapi.Compatible(m.PluginAPI, pluginapi.HostAPIVersion)
 	if err != nil {
-		t.Fatalf("Compatible(%q, %q) = error, want none: %v", m.PluginAPI, manifest.HostAPIVersion, err)
+		t.Fatalf("Compatible(%q, %q) = error, want none: %v", m.PluginAPI, pluginapi.HostAPIVersion, err)
 	}
 	if !ok {
-		t.Errorf("Compatible(%q, %q) = false, want true", m.PluginAPI, manifest.HostAPIVersion)
+		t.Errorf("Compatible(%q, %q) = false, want true", m.PluginAPI, pluginapi.HostAPIVersion)
 	}
 	if m.UI == nil {
 		t.Fatal("manifest has no ui spec, want pages and slots to be set")
 	}
 	// The console imports the bundle once and resolves each page by the name in
 	// ui.pages[].component, so the page has to name an export the bundle has.
-	var page *manifest.Page
+	var page *pluginapi.Page
 	for i := range m.UI.Pages {
 		if m.UI.Pages[i].Path == "/" {
 			page = &m.UI.Pages[i]
@@ -304,7 +304,7 @@ func TestShippedManifestRejectsUnknownField(t *testing.T) {
 	}
 	data := strings.TrimSuffix(body, "}") + `,"extra":1}`
 
-	_, err := manifest.Parse([]byte(data))
+	_, err := pluginapi.Parse([]byte(data))
 	if err == nil {
 		t.Fatal("Parse(manifest with unknown field) = nil error, want rejection")
 	}

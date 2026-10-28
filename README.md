@@ -18,10 +18,10 @@ chart, signed release.
 > is the walkthrough. The UI is built on the console's own SDK —
 > `@ainsel/plugin-sdk` from npm — so the page renders console primitives and
 > calls its backend through the SDK's client rather than guessing the path.
-> What stays vendored is the manifest package, until AInsel publishes it as a Go
-> module
-> ([issue #7](https://github.com/ainsel-project/ainsel-plugin-template/issues/7))
-> — the open gaps are listed in
+> The manifest parser is AInsel's own: the template imports
+> `shared/api/plugin` from AInsel's Go module, so the template and the hub
+> validate a manifest with the same code — nothing vendored can drift.
+> The open gaps are listed in
 > [docs/open-contracts.md](docs/open-contracts.md). The `Plugin` resource the
 > chart installs is read by AInsel's reconciler.
 
@@ -112,8 +112,7 @@ Then deploy it into a dev AInsel — the dev loop is
 │   ├── server/               the one mux: /ainsel-plugin.json, /healthz, /ui/, /skills/, /api/, /mcp
 │   ├── api/                  backend API handlers (manifest api.basePath)
 │   ├── hub/                  the forwarded caller and invocation id, and the client that calls the hub back
-│   ├── mcp/                  MCP endpoint (streamable HTTP, stateless)
-│   └── manifest/             AInsel manifest parser (vendored — issue #7)
+│   └── mcp/                  MCP endpoint (streamable HTTP, stateless)
 ├── skills/hello/SKILL.md     the skill the manifest declares, fetched by the hub
 ├── ui/                       pnpm + Vite library build → dist/index.js (ES module)
 │   └── src/                  index.tsx exports HelloPage + HelloAgentPanel
