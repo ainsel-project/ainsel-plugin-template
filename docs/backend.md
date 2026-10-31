@@ -10,6 +10,7 @@ patterns live in `internal/server/server.go`:
 | `/ui/*` | GET (HEAD too) | The embedded UI bundle. Directories are 404, never listed. |
 | `/skills/*` | GET (HEAD too) | The skill documents the manifest declares, as `text/markdown` — the hub fetches each `skills[].path` from here. Directories are 404, never listed. |
 | `/api/hello` | GET (HEAD too) | `{ "message": …, "version": … }`, plus `caller` and `lastInvocation` when there is a caller to report. Needs `X-Ainsel-Credential`; without one it answers `401 {"error":"missing credential"}` — see below. |
+| `/api/settings` | GET, PUT | The per-role settings of the managed-agents pattern ([managed-agents.md](managed-agents.md)): GET lists every `(role, field)` with its effective value, dirty flag and shipped default; PUT applies a batch of edits (marking them dirty) or resets, refusing a bad batch whole with field-level errors. Needs the credential, and an admin caller on top: no credential is the same 401, a non-admin is `403 {"error":"admin required"}`. No store configured (`Config.Settings` nil) leaves the route unmounted — a 404. |
 | `/mcp` | any method | The MCP endpoint: mounted without a method pattern, because the streamable-HTTP transport uses GET, POST and DELETE on this one path. |
 
 Anything else is a 404: a plugin owns its namespace and has nothing to fall
@@ -72,6 +73,23 @@ Two fields appear only when there is something to report:
 
 Those two fields are the reason `internal/hub/` exists, and they are the whole
 point of the rest of this page.
+
+## GET/PUT /api/settings
+
+The skeleton of the managed-agents pattern's only edit surface: the values an
+admin owns for the agents the plugin created, global per role ([managed-agents.md](managed-agents.md)).
+The response is always the full set — every `(role, field)`, edited folded over
+the shipped defaults — so a console renders the page without knowing which
+fields exist; a PUT takes a batch and applies it whole or not at all, a refused
+edit answering with one `fields[]` entry per bad field rather than writing half
+a form. The store behind it is `internal/settings/` — in memory here, persisted
+where the plugin's own records live.
+
+Both methods are the admin's: the credential rule of the section below applies
+first (a request with no credential cannot be anybody's edit), and past it a
+caller the hub did not describe as an admin reads nothing — these values shape
+every agent the plugin created. Saving does not reconcile here: that is the
+reconcile pass's trigger to hang on, described in the pattern doc.
 
 ## Behind the hub
 

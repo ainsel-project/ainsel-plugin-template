@@ -14,6 +14,7 @@ import (
 
 	"github.com/ainsel-project/ainsel-plugin-template/internal/api"
 	"github.com/ainsel-project/ainsel-plugin-template/internal/hub"
+	"github.com/ainsel-project/ainsel-plugin-template/internal/settings"
 )
 
 // Config is what the server needs to serve. ManifestJSON, UI and Skills are the
@@ -29,8 +30,16 @@ type Config struct {
 
 	// Skills is the plugin's skill documents, served under GET /skills/ at the
 	// paths the manifest's skills[] names. Nil serves none, which is how a
-	// plugin with no skill is built.
+	// plugin with no skill is built. A plugin that manages agents serves the
+	// text its settings hold at these paths rather than the embedded bytes —
+	// the hub re-fetches every declared skill on each sync pass, so an admin
+	// edit lands without any push (docs/managed-agents.md).
 	Skills fs.FS
+
+	// Settings is the store behind GET/PUT /api/settings — the admin-owned
+	// values of the managed-agents pattern. Nil leaves the routes a 404, which
+	// is how a plugin with no managed agents is built.
+	Settings *settings.Store
 
 	// MCP is the MCP endpoint, mounted at /mcp for any method. Nil leaves the
 	// path a 404.
@@ -72,6 +81,12 @@ func New(cfg Config) http.Handler {
 	}
 
 	mux.HandleFunc("GET /api/hello", api.Hello(cfg.Version, cfg.Hub))
+
+	if cfg.Settings != nil {
+		// The sub-mux carries the method patterns, so a wrong method on the
+		// mounted path is still a 405 with an Allow header.
+		mux.Handle("/api/settings", api.Settings(cfg.Settings))
+	}
 
 	if cfg.MCP != nil {
 		// No method pattern: the streamable-HTTP transport uses GET, POST and

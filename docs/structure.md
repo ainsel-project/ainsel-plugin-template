@@ -21,8 +21,9 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
 ├── internal/
 │   ├── server/server.go      the one mux: GET /ainsel-plugin.json (body as-is),
 │   │                         GET /healthz, GET /ui/* and GET /skills/* (no
-│   │                         directory listing), GET /api/hello, /mcp (any
-│   │                         method); rejects paths containing "..", 404s
+│   │                         directory listing), GET /api/hello, GET/PUT
+│   │                         /api/settings (when a store is configured), /mcp
+│   │                         (any method); rejects paths containing "..", 404s
 │   │                         everything else, 405s a wrong method on a mounted
 │   │                         path
 │   ├── server/manifest_routes.go
@@ -34,6 +35,16 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
 │   │                         401 {"error":"missing credential"} when the request
 │   │                         carries none; ?agent=<id> → "Hello, <id>!";
 │   │                         hello_test.go covers it
+│   ├── api/settings.go       GET/PUT /api/settings — the managed-agents settings
+│   │                         surface: always the full (role, field) set, batched
+│   │                         edits all-or-nothing with field-level refusal;
+│   │                         401 without a credential, 403 without an admin
+│   │                         caller; settings_test.go covers it
+│   ├── settings/settings.go  the settings store: one row per (role, field) with
+│   │                         the dirty flag and default_version that make an
+│   │                         upgrade adopt new defaults for un-edited fields and
+│   │                         keep edited ones (the winner rule); in memory —
+│   │                         a real plugin persists it (docs/managed-agents.md)
 │   ├── hub/caller.go         the caller the hub forwards in X-Ainsel-Context and
 │   │                         the invocation id it forwards in
 │   │                         X-Ainsel-Invocation-Id: decode (a bad value is "no
