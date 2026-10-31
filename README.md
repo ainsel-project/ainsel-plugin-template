@@ -111,6 +111,7 @@ Then deploy it into a dev AInsel — the dev loop is
 ├── internal/
 │   ├── server/               the one mux: /ainsel-plugin.json, /healthz, /ui/, /skills/, /api/, /mcp
 │   ├── api/                  backend API handlers (manifest api.basePath)
+│   ├── settings/             the managed-agents settings store (role × field, dirty flag) — docs/managed-agents.md
 │   ├── hub/                  the forwarded caller and invocation id, and the client that calls the hub back
 │   └── mcp/                  MCP endpoint (streamable HTTP, stateless)
 ├── skills/hello/SKILL.md     the skill the manifest declares, fetched by the hub
@@ -132,6 +133,9 @@ Start with [docs/getting-started.md](docs/getting-started.md), then:
 - [docs/ui.md](docs/ui.md) — exports, externals, the SDK, slot props
 - [docs/backend.md](docs/backend.md) — routes, the hub as front door, the
   credential rule and the visibility lookup
+- [docs/managed-agents.md](docs/managed-agents.md) — the pattern for plugins
+  that run agents on the hub: created-only resources, plugin-owned per-role
+  settings with a dirty-flag winner rule, triggered (never timed) reconcile
 - [docs/mcp.md](docs/mcp.md) — tools, naming, the stateless endpoint
 - [docs/packaging.md](docs/packaging.md) — chart, digest pinning, NetworkPolicy
 - [docs/release.md](docs/release.md) — tagging, keyless signing, the digest

@@ -18,6 +18,7 @@ import (
 	"github.com/ainsel-project/ainsel-plugin-template/internal/hub"
 	"github.com/ainsel-project/ainsel-plugin-template/internal/mcp"
 	"github.com/ainsel-project/ainsel-plugin-template/internal/server"
+	"github.com/ainsel-project/ainsel-plugin-template/internal/settings"
 	pluginapi "github.com/ainsel-project/ainsel/shared/api/plugin"
 )
 
@@ -72,6 +73,13 @@ func run() error {
 	// no hub to reach and the plugin answers what it can without one.
 	hubClient := hub.NewClient(os.Getenv("HUB_URL"))
 
+	// The admin-owned values of the managed-agents pattern, tagged with the
+	// manifest's version so every shipped default carries the version that
+	// produced it. In memory here: a plugin that persists its rows keeps them
+	// in its own store (docs/managed-agents.md). A real plugin also runs the
+	// startup pass here — adopt stale un-edited defaults, then reconcile.
+	settingsStore := settings.New(m.Version)
+
 	srv := &http.Server{
 		Addr:              ":" + port,
 		ReadHeaderTimeout: readHeaderTimeout,
@@ -85,6 +93,7 @@ func run() error {
 			MCP:          mcp.NewHandler(m.Version),
 			Version:      m.Version,
 			Hub:          hubClient,
+			Settings:     settingsStore,
 		}),
 	}
 

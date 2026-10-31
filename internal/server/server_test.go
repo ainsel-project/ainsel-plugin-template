@@ -11,6 +11,7 @@ import (
 
 	plugintemplate "github.com/ainsel-project/ainsel-plugin-template"
 	"github.com/ainsel-project/ainsel-plugin-template/internal/hub"
+	"github.com/ainsel-project/ainsel-plugin-template/internal/settings"
 )
 
 // testUI is a UI bundle with two assets — one at the root and one in a
@@ -165,6 +166,12 @@ func TestServerRoutes(t *testing.T) {
 			wantStatus: http.StatusNotFound,
 		},
 		{
+			name:       "settings without a store are not mounted",
+			method:     http.MethodGet,
+			target:     "/api/settings",
+			wantStatus: http.StatusNotFound,
+		},
+		{
 			name:       "unknown path",
 			method:     http.MethodGet,
 			target:     "/nope",
@@ -231,6 +238,38 @@ func TestServerMCPRoutesToHandler(t *testing.T) {
 				t.Fatalf("status = %d, want %d (body %q)", rec.Result().StatusCode, http.StatusAccepted, rec.Body.String())
 			}
 		})
+	}
+}
+
+// TestServerSettingsRoutes checks the mount the other way: with a store configured,
+// the settings routes answer — the admin the hub described gets the set, a wrong
+// method on the mounted path is still a 405 (the method patterns live on the
+// settings sub-mux, which the mount lets through).
+func TestServerSettingsRoutes(t *testing.T) {
+	h := New(Config{
+		ManifestJSON: plugintemplate.ManifestJSON,
+		Version:      "0.1.0",
+		Settings:     settings.New("0.1.0"),
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/settings", nil)
+	req.Header.Set("X-Ainsel-Credential", "ainselp_scoped")
+	req.Header.Set("X-Ainsel-Context", base64.RawURLEncoding.EncodeToString(
+		[]byte(`{"username":"admin","isAdmin":true}`)))
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Result().StatusCode != http.StatusOK {
+		t.Fatalf("GET status = %d, want 200 (body %q)", rec.Result().StatusCode, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "personaText") {
+		t.Errorf("body does not list the settings fields: %q", rec.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodDelete, "/api/settings", nil)
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Result().StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("DELETE status = %d, want 405", rec.Result().StatusCode)
 	}
 }
 

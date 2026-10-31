@@ -14,7 +14,8 @@ import (
 // these are the values a manifest has to agree with, and TestServerRoutes walks
 // the same paths against the real mux.
 const (
-	// apiBasePath is the prefix the API routes live under (GET /api/hello).
+	// apiBasePath is the prefix the API routes live under (GET /api/hello,
+	// GET and PUT /api/settings).
 	apiBasePath = "/api"
 
 	// mcpPath is where the MCP endpoint is mounted (any method).

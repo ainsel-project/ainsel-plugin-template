@@ -68,6 +68,10 @@ run, in the order it pays off.
       ([backend.md](backend.md)).
 - [ ] Your own docs say what the plugin creates through the API, and that an
       uninstall leaves it running ([packaging.md](packaging.md)).
+- [ ] If the plugin manages agents: settings rows persist (not in memory), the
+      reconcile pass is triggered by save/startup/manual and never by a timer,
+      install records stamp a layout version, and the startup cutover deletes
+      only resources a row tracks by id ([managed-agents.md](managed-agents.md)).
 
 ## Release
 
