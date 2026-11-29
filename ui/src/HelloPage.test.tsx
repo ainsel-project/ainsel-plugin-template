@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { HelloPage } from "./HelloPage";
-import { get } from "./testing/sdk";
+import { CONSOLE_LAYOUT, get } from "./testing/sdk";
 import type { HelloResponse } from "./api";
 
 // The page has no fetch of its own any more: it asks the SDK context for `api`,
@@ -123,7 +123,7 @@ describe("HelloPage", () => {
     const emitted = emittedClasses(container);
     expect(emitted.length).toBeGreaterThan(0);
     for (const cls of emitted) {
-      expect(cls.startsWith("hello-world-")).toBe(true);
+      expect(cls.startsWith("hello-world-") || CONSOLE_LAYOUT.has(cls)).toBe(true);
     }
   });
 
@@ -138,7 +138,7 @@ describe("HelloPage", () => {
     const emitted = emittedClasses(container);
     expect(emitted.length).toBeGreaterThan(0);
     for (const cls of emitted) {
-      expect(cls.startsWith("hello-world-")).toBe(true);
+      expect(cls.startsWith("hello-world-") || CONSOLE_LAYOUT.has(cls)).toBe(true);
     }
   });
 });

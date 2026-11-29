@@ -121,3 +121,28 @@ export function Tag(props: TagProps) {
     </span>
   );
 }
+
+// The layout classes the console publishes for plugin pages (docs/writing-a-plugin.md,
+// "CSS"). They are the one set of unprefixed classes a page may emit.
+export const CONSOLE_LAYOUT = new Set([
+  "stack",
+  "cluster",
+  "card-grid",
+  "gap-xs",
+  "gap-sm",
+  "gap-lg",
+  "between",
+  "end",
+  "top",
+  "stretch",
+  "measure",
+  "self-start",
+  "flush",
+  "grow",
+  "wide",
+  "text-muted",
+  "text-sm",
+  "text-mono",
+  "text-strong",
+  "text-break",
+]);

@@ -13,7 +13,7 @@ export function HelloPage() {
   const { api } = usePluginContext();
   const state = useHello(api);
 
-  if (state.status === "loading") return <p className="hello-world-status">Loading...</p>;
+  if (state.status === "loading") return <p className="hello-world-status text-muted">Loading...</p>;
   if (state.status === "unauthorized") {
     // The class sits on a div the page owns, not on the Notice: the real
     // primitive takes no className, so one passed to it would be dropped.
@@ -26,17 +26,19 @@ export function HelloPage() {
     );
   }
   if (state.status === "error") {
-    return <p className="hello-world-error">Could not reach hello-world</p>;
+    return <p className="hello-world-error text-muted">Could not reach hello-world</p>;
   }
 
   const { message, version, caller } = state.data;
 
   return (
     <Panel title="Hello" className="hello-world-page">
-      <h1 className="hello-world-heading">Hello World</h1>
-      <p className="hello-world-greeting">{message}</p>
-      <p className="hello-world-version">hello-world {version}</p>
-      {caller && <p className="hello-world-caller">{callerSummary(caller)}</p>}
+      <div className="stack gap-sm">
+        <h1 className="hello-world-heading">Hello World</h1>
+        <p className="hello-world-greeting">{message}</p>
+        <p className="hello-world-version text-muted text-mono text-sm">hello-world {version}</p>
+        {caller && <p className="hello-world-caller text-sm">{callerSummary(caller)}</p>}
+      </div>
     </Panel>
   );
 }
