@@ -45,15 +45,15 @@ export function HelloAgentPanel({ agentName }: HelloAgentPanelProps) {
   return (
     <Panel title="Hello" className="hello-world-agent-panel">
       <div className="stack gap-sm">
-      <p className="hello-world-greeting">{message}</p>
-      {lastInvocation && (
-        // The hub's own words: the status is whatever the hub calls it and the
-        // start time is what the hub sent, because their meaning is the hub's.
-        // The status is the one thing worth reading at a glance, so it is a Tag.
-        <p className="hello-world-last-run cluster text-sm">
-          Last run: <Tag>{lastInvocation.status}</Tag> at {lastInvocation.startTime}
-        </p>
-      )}
+        <p className="hello-world-greeting">{message}</p>
+        {lastInvocation && (
+          // The hub's own words: the status is whatever the hub calls it and the
+          // start time is what the hub sent, because their meaning is the hub's.
+          // The status is the one thing worth reading at a glance, so it is a Tag.
+          <p className="hello-world-last-run text-sm">
+            Last run: <Tag>{lastInvocation.status}</Tag> at {lastInvocation.startTime}
+          </p>
+        )}
       </div>
     </Panel>
   );

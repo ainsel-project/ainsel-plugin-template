@@ -123,7 +123,9 @@ export function Tag(props: TagProps) {
 }
 
 // The layout classes the console publishes for plugin pages (docs/writing-a-plugin.md,
-// "CSS"). They are the one set of unprefixed classes a page may emit.
+// "CSS"). They are the one set of unprefixed classes a page may emit. This is a
+// hand-copied mirror of `frontend/src/design/primitives.css` in the ainsel repo;
+// re-check it when the console's list changes.
 export const CONSOLE_LAYOUT = new Set([
   "stack",
   "cluster",
