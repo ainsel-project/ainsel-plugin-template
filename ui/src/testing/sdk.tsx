@@ -140,6 +140,7 @@ export const CONSOLE_LAYOUT = new Set([
   "flush",
   "grow",
   "wide",
+  "text-link",
   "text-muted",
   "text-sm",
   "text-mono",
