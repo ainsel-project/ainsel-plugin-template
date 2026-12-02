@@ -112,9 +112,25 @@ describe("HelloPage", () => {
     expect(await screen.findByText("Could not reach hello-world")).toBeDefined();
   });
 
-  it("emits only classes prefixed with the plugin id", async () => {
+  it("lays its content out with the console's layout classes", async () => {
+    // The page ships no stylesheet (plugins cannot), so the console's layout
+    // classes are the layout: drop them and the content silently loses its
+    // spacing on a real screen while every text assertion still passes.
+    answers({ message: "Hello from hello-world!", version: "0.1.0" });
+
+    const { container } = render(<HelloPage />);
+    await screen.findByText("Hello from hello-world!");
+
+    const content = container.querySelector('[data-testid="panel"] > .stack');
+    expect(content).not.toBeNull();
+    expect(content!.classList.contains("gap-sm")).toBe(true);
+  });
+
+  it("emits only prefixed classes or console layout classes", async () => {
     // The console mounts this markup inside its own DOM, where an unprefixed
-    // `.card` or `.panel` belongs to somebody else.
+    // `.card` or `.panel` belongs to somebody else. The console's own layout
+    // classes are the sanctioned exception, documented in docs/ui.md §CSS and
+    // mirrored in CONSOLE_LAYOUT in ui/src/testing/sdk.tsx.
     answers({ message: "Hello from hello-world!", version: "0.1.0", caller: { username: "dpinsel", groups: [] } });
 
     const { container } = render(<HelloPage />);
@@ -127,7 +143,7 @@ describe("HelloPage", () => {
     }
   });
 
-  it("emits only prefixed classes on the 401 notice too", async () => {
+  it("emits only prefixed or console layout classes on the 401 notice too", async () => {
     // The 401 branch is where the page's notice class lives: on a wrapper the
     // page owns, because the real Notice takes no className of its own.
     rejectedWith401();
