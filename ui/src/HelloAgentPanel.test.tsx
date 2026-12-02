@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { HelloAgentPanel } from "./HelloAgentPanel";
-import { get } from "./testing/sdk";
+import { CONSOLE_LAYOUT, get } from "./testing/sdk";
 import type { HelloResponse } from "./api";
 
 // The panel reaches the backend through the SDK context's api client, like the
@@ -112,9 +112,33 @@ describe("HelloAgentPanel", () => {
     expect(await screen.findByText("Could not reach hello-world")).toBeDefined();
   });
 
-  it("emits only classes prefixed with the plugin id", async () => {
+  it("lays its content out with the console's layout classes", async () => {
+    // Same reason as the page: with no plugin stylesheet the layout classes are
+    // the layout, and losing them is invisible to every other assertion here.
+    answers({
+      message: "Hello, a-5950e4c3!",
+      version: "0.1.0",
+      lastInvocation: {
+        id: "inv-1",
+        agentName: "a-5950e4c3",
+        status: "succeeded",
+        startTime: "2026-10-23T09:00:00Z",
+      },
+    });
+
+    const { container } = render(<HelloAgentPanel agentName="a-5950e4c3" />);
+    await screen.findByText("Hello, a-5950e4c3!");
+
+    const content = container.querySelector('[data-testid="panel"] > .stack');
+    expect(content).not.toBeNull();
+    expect(content!.classList.contains("gap-sm")).toBe(true);
+  });
+
+  it("emits only prefixed classes or console layout classes", async () => {
     // The panel is mounted inside the console's agent page, among the console's
-    // own classes: an unprefixed one would collide with them.
+    // own classes: an unprefixed one would collide with them. The console's own
+    // layout classes are the sanctioned exception, documented in docs/ui.md
+    // §CSS and mirrored in CONSOLE_LAYOUT in ui/src/testing/sdk.tsx.
     answers({
       message: "Hello, a-5950e4c3!",
       version: "0.1.0",
@@ -132,11 +156,11 @@ describe("HelloAgentPanel", () => {
     const emitted = emittedClasses(container);
     expect(emitted.length).toBeGreaterThan(0);
     for (const cls of emitted) {
-      expect(cls.startsWith("hello-world-")).toBe(true);
+      expect(cls.startsWith("hello-world-") || CONSOLE_LAYOUT.has(cls)).toBe(true);
     }
   });
 
-  it("emits only prefixed classes on the 401 notice too", async () => {
+  it("emits only prefixed or console layout classes on the 401 notice too", async () => {
     // The 401 branch is where the panel's notice class lives: on a wrapper the
     // panel owns, because the real Notice takes no className of its own.
     get.mockRejectedValue(Object.assign(new Error("missing credential"), { status: 401 }));
@@ -147,7 +171,7 @@ describe("HelloAgentPanel", () => {
     const emitted = emittedClasses(container);
     expect(emitted.length).toBeGreaterThan(0);
     for (const cls of emitted) {
-      expect(cls.startsWith("hello-world-")).toBe(true);
+      expect(cls.startsWith("hello-world-") || CONSOLE_LAYOUT.has(cls)).toBe(true);
     }
   });
 });

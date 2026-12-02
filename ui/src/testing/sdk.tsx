@@ -121,3 +121,34 @@ export function Tag(props: TagProps) {
     </span>
   );
 }
+
+// The layout classes the console publishes for plugin pages (docs/writing-a-plugin.md,
+// "CSS"). They are the one set of unprefixed classes a page may emit. This is a
+// hand-copied mirror of `frontend/src/design/primitives.css` in the ainsel repo,
+// as of the console layout-class work (ainsel-project/ainsel#398, gap scale in
+// #399) — not of the `cc0738c` this repo's README pins, which predates them.
+// Re-check against that file when the console's list changes: a class renamed
+// upstream stays allowed here until someone does.
+export const CONSOLE_LAYOUT = new Set([
+  "stack",
+  "cluster",
+  "card-grid",
+  "gap-xs",
+  "gap-sm",
+  "gap-lg",
+  "between",
+  "end",
+  "top",
+  "stretch",
+  "measure",
+  "self-start",
+  "flush",
+  "grow",
+  "wide",
+  "text-link",
+  "text-muted",
+  "text-sm",
+  "text-mono",
+  "text-strong",
+  "text-break",
+]);
