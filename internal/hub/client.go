@@ -21,7 +21,7 @@ const hubTimeout = 10 * time.Second
 // plugin started outside the cluster looks. Callers check for nil and skip the call;
 // calling through a nil Client is a bug, not a slow path.
 type Client struct {
-	// BaseURL is the hub's address, from HUB_URL: http://hub-backend:8080 inside
+	// BaseURL is the hub's address, from HUB_URL: http://hub:8080 inside
 	// the cluster, where the plugin and the hub share a namespace.
 	BaseURL string
 

@@ -19,7 +19,7 @@ hub:
   # hub's Service name and port in AInsel's own namespace, which is where plugins
   # are installed. Empty leaves hub calls disabled, so the plugin still runs
   # standalone.
-  url: http://hub-backend:8080
+  url: http://hub:8080
 
 plugin:
   # create renders the ainsel.dev/v1alpha1 Plugin resource that registers this
@@ -43,8 +43,8 @@ networkPolicy:
   # permission checks and the group filtering. These are the two label sets
   # AInsel admits to plugin pods; each entry is one podSelector peer.
   allowFrom:
-    - app.kubernetes.io/component: hub-backend
-    - app.kubernetes.io/component: k8s-event-source-gateway-operator
+    - app.kubernetes.io/component: hub
+    - app.kubernetes.io/component: event-gateway-operator
 
 resources:
   requests:

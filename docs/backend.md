@@ -180,7 +180,7 @@ in a log line, not in an error message.
 Call the hub with it as a bearer token, on the hub's own address:
 
 - **`HUB_URL`** is where the plugin finds the hub — the chart value `hub.url`,
-  default `http://hub-backend:8080`. Plugins are installed in AInsel's own
+  default `http://hub:8080`. Plugins are installed in AInsel's own
   namespace, so that is the hub's Service and port; an empty `HUB_URL` means
   hub calls are disabled, which is how the plugin still runs standalone.
 - `hub.NewClient` returns no client for an empty address, and every caller

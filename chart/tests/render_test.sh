@@ -113,9 +113,9 @@ pass "deployment selector keeps ainsel.io/plugin out (it is not a selector label
 grep -qE -- '^[[:space:]]*- name: HUB_URL$' <<<"$deployment" ||
   fail "container has no HUB_URL env: $deployment"
 pass "container gets a HUB_URL env"
-grep -qF 'value: "http://hub-backend:8080"' <<<"$deployment" ||
+grep -qF 'value: "http://hub:8080"' <<<"$deployment" ||
   fail "HUB_URL does not default to the hub Service in AInsel's namespace: $deployment"
-pass "HUB_URL defaults to http://hub-backend:8080"
+pass "HUB_URL defaults to http://hub:8080"
 grep -qF 'value: "http://hub.example.test:9091"' <(render --set 'hub.url=http://hub.example.test:9091' --show-only templates/deployment.yaml) ||
   fail "hub.url does not override HUB_URL"
 pass "hub.url overrides HUB_URL"
@@ -179,7 +179,7 @@ pass "networkPolicy.enabled=false omits the NetworkPolicy"
 # its own podSelector peer, and nothing else, on the service port. A single
 # merged peer would AND the two label sets and admit neither.
 np="$(render --show-only templates/networkpolicy.yaml || true)"
-for peer in 'app.kubernetes.io/component: hub-backend' 'app.kubernetes.io/component: k8s-event-source-gateway-operator'; do
+for peer in 'app.kubernetes.io/component: hub' 'app.kubernetes.io/component: event-gateway-operator'; do
   grep -qF -- "$peer" <<<"$np" ||
     fail "NetworkPolicy does not allow the '${peer}' pod selector"
   pass "NetworkPolicy allows ingress from '${peer}'"

@@ -14,7 +14,7 @@ image:
 service:
   port: 8080
 hub:
-  url: http://hub-backend:8080   # $HUB_URL in the pod; empty = hub calls off
+  url: http://hub:8080   # $HUB_URL in the pod; empty = hub calls off
 plugin:
   create: true          # render the Plugin CR; set false if GitOps owns it
   disabled: false
@@ -23,8 +23,8 @@ plugin:
 networkPolicy:
   enabled: true
   allowFrom:          # pods allowed onto the service port
-    - app.kubernetes.io/component: hub-backend
-    - app.kubernetes.io/component: k8s-event-source-gateway-operator
+    - app.kubernetes.io/component: hub
+    - app.kubernetes.io/component: event-gateway-operator
 ```
 
 ## Digest pinning: the chart's one hard rule
@@ -64,10 +64,10 @@ tag could be repointed after signing. So deployments always name
 - **Service** — the port the `Plugin` resource names in `spec.service`.
 - **NetworkPolicy** — ingress only from pods matching one of the
   `networkPolicy.allowFrom` label sets, only on the service port. The two
-  defaults are the label sets AInsel uses to reach a plugin: the hub backend
-  (`app.kubernetes.io/component: hub-backend`), through which every browser and
+  defaults are the label sets AInsel uses to reach a plugin: the hub
+  (`app.kubernetes.io/component: hub`), through which every browser and
   agent request arrives, and the event-gateway operator
-  (`app.kubernetes.io/component: k8s-event-source-gateway-operator`), which
+  (`app.kubernetes.io/component: event-gateway-operator`), which
   fetches `/ainsel-plugin.json` from the pod directly — deny it and the plugin
   never becomes Ready. Each entry renders as its own peer, because peers are
   OR'd and merging them would AND the labels and admit neither. The rule they
