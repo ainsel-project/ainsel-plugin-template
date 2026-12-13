@@ -20,12 +20,12 @@ func TestNewClient(t *testing.T) {
 		t.Errorf("NewClient(\"\") = %+v, want nil (hub calls disabled)", c)
 	}
 
-	c := NewClient("http://hub-backend:8080")
+	c := NewClient("http://hub:8080")
 	if c == nil {
 		t.Fatal("NewClient with a base URL returned nil")
 	}
-	if c.BaseURL != "http://hub-backend:8080" {
-		t.Errorf("BaseURL = %q, want %q", c.BaseURL, "http://hub-backend:8080")
+	if c.BaseURL != "http://hub:8080" {
+		t.Errorf("BaseURL = %q, want %q", c.BaseURL, "http://hub:8080")
 	}
 	if c.HTTP == nil {
 		t.Fatal("HTTP is nil, want a client")
