@@ -18,6 +18,13 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
+        # The image's USER is the name "nonroot"; the kubelet can only verify
+        # runAsNonRoot against a numeric uid, so the uid is pinned here. Without
+        # it the container never starts ("image has non-numeric user (nonroot),
+        # cannot verify user is non-root"). A plugin that adds a data volume also
+        # needs fsGroup: 65532, or its first write there is a permission error.
+        runAsUser: 65532
+        runAsGroup: 65532
       containers:
         - name: plugin
           # Pinned by digest, the same digest the Plugin resource carries, so

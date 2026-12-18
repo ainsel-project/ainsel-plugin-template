@@ -50,7 +50,9 @@ tag could be repointed after signing. So deployments always name
   Service and the NetworkPolicy use, so nothing drifts when the port is
   overridden; `HUB_URL` from `hub.url` — the address the plugin calls the hub
   back on ([backend.md](backend.md)); liveness and readiness probe `/healthz`;
-  `runAsNonRoot`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation:
+  `runAsNonRoot` with the distroless nonroot uid pinned (`runAsUser`/`runAsGroup:
+  65532` — the image's `USER` is a name, which the kubelet cannot verify as
+  non-root), `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation:
   false`, `seccompProfile: RuntimeDefault`, all capabilities dropped — the
   distroless image writes nothing, so it runs strict. One replica; raise it per
   install.

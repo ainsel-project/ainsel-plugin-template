@@ -61,6 +61,8 @@ for want in \
   'ainsel.dev/plugin: hello-world' \
   'path: /healthz' \
   'runAsNonRoot: true' \
+  'runAsUser: 65532' \
+  'runAsGroup: 65532' \
   'readOnlyRootFilesystem: true' \
   'allowPrivilegeEscalation: false' \
   'seccompProfile:' \
