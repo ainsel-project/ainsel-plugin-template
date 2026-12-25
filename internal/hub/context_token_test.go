@@ -209,3 +209,27 @@ func TestContextVerifierWrapRejectsUnsignedAndStagesVerifiedCaller(t *testing.T)
 		})
 	}
 }
+
+func TestContextVerifierAcceptsPluginCaller(t *testing.T) {
+	dir := t.TempDir()
+	material := bytes.Repeat([]byte("p"), 32)
+	writeTestKey(t, dir, "current", string(material))
+	verifier := NewContextVerifier("hello-world", dir)
+	fixed := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	verifier.now = func() time.Time { return fixed }
+	key := testContextKey(t, string(material))
+	token := signTestContextToken(t, "hello-world", key, fixed, func(claims jwt.MapClaims) {
+		claims["kind"] = "plugin"
+		claims["sub"] = "plugin:hello-world"
+		claims["username"] = ""
+		claims["isAdmin"] = true
+	})
+
+	caller, err := verifier.Verify(token)
+	if err != nil {
+		t.Fatalf("plugin caller token rejected: %v", err)
+	}
+	if caller.Kind != "plugin" || caller.Sub != "plugin:hello-world" || caller.IsAdmin {
+		t.Fatalf("plugin caller claims = %+v", caller)
+	}
+}
