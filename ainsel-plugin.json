@@ -3,7 +3,7 @@
   "displayName": "Hello World",
   "version": "0.1.0",
   "description": "Example plugin: one page, one slot, one API route, one MCP tool, one skill.",
-  "pluginApi": "1.1",
+  "pluginApi": "1.2",
   "ui": {
     "entry": "/ui/index.js",
     "pages": [{ "path": "/", "label": "Hello", "section": "Plugins", "icon": "hand", "component": "HelloPage" }],

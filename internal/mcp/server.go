@@ -20,13 +20,16 @@ import (
 const pluginName = "hello-world"
 
 // NewHandler builds the MCP endpoint: the plugin's one tool over the
-// streamable-HTTP transport, mounted as a plain http.Handler. StateLess mode
+// streamable-HTTP transport. A verifier optionally enforces the signed 1.2
+// caller-context contract when the handler is mounted directly; the normal
+// server wiring applies the same protection while routing.
+// StateLess mode
 // keeps no session between requests, which is what a plugin behind a load
 // balancer needs — any replica can answer any request.
 //
 // version is the plugin's version, taken from the parsed manifest, so the
 // endpoint reports the same version the manifest and the API do.
-func NewHandler(version string) http.Handler {
+func NewHandler(version string, verifiers ...*hub.ContextVerifier) http.Handler {
 	s := mcpserver.NewMCPServer(pluginName, version, mcpserver.WithToolCapabilities(false))
 
 	s.AddTool(mcp.NewTool("hello",
@@ -48,15 +51,13 @@ func NewHandler(version string) http.Handler {
 		mcp.WithOpenWorldHintAnnotation(false),
 	), hello)
 
-	return mcpserver.NewStreamableHTTPServer(s,
+	var handler http.Handler = mcpserver.NewStreamableHTTPServer(s,
 		mcpserver.WithStateLess(true),
-		// The hub leaves the caller's context and the invocation id on the request it
-		// proxies, and the transport builds a tool call's context from that request —
-		// so both ride along to the tool, where only a context is handed over. Reading
-		// the headers is all this does: a value that cannot be used leaves the context
-		// as it came, because a caller must not lose a tool call over a header the hub
-		// wrote. A user's call has a caller and no invocation; an agent's has the
-		// invocation and no caller.
+		// The transport builds a tool call's context from the request. For 1.2 the
+		// verifier has already staged the verified caller and invocation; the legacy
+		// headers remain the fallback for pre-1.2 requests. Reading them here keeps
+		// the tool's context consistent with the HTTP request without trusting an
+		// unsigned value after verification.
 		mcpserver.WithHTTPContextFunc(func(ctx context.Context, r *http.Request) context.Context {
 			if caller, ok := hub.CallerFromRequest(r); ok {
 				ctx = hub.WithCaller(ctx, caller)
@@ -67,6 +68,10 @@ func NewHandler(version string) http.Handler {
 			return ctx
 		}),
 	)
+	if len(verifiers) > 0 && verifiers[0] != nil {
+		return verifiers[0].Wrap(handler)
+	}
+	return handler
 }
 
 // hello answers a tools/call for `hello`: it greets the agent named by the name

@@ -6,6 +6,7 @@
 package server
 
 import (
+	"encoding/json"
 	"io/fs"
 	"net/http"
 	"path"
@@ -15,6 +16,7 @@ import (
 	"github.com/ainsel-project/ainsel-plugin-template/internal/api"
 	"github.com/ainsel-project/ainsel-plugin-template/internal/hub"
 	"github.com/ainsel-project/ainsel-plugin-template/internal/settings"
+	pluginapi "github.com/ainsel-project/ainsel/shared/api/plugin"
 )
 
 // Config is what the server needs to serve. ManifestJSON, UI and Skills are the
@@ -49,6 +51,11 @@ type Config struct {
 	// manifest, so the two cannot disagree.
 	Version string
 
+	// ContextVerifier enables the 1.2 signed caller-context contract. When it
+	// is nil, New enables one for a 1.2 manifest and leaves pre-1.2 manifests
+	// on the legacy header contract.
+	ContextVerifier *hub.ContextVerifier
+
 	// Hub is the hub the API calls back to — for the caller's data the plugin does
 	// not have of its own. Nil leaves those calls out, which is how a plugin run on
 	// its own (with no HUB_URL) answers: the same routes, less to report.
@@ -59,6 +66,27 @@ type Config struct {
 // 404 — a plugin owns its namespace and has nothing to fall back on.
 func New(cfg Config) http.Handler {
 	mux := http.NewServeMux()
+	verifier := cfg.ContextVerifier
+	if verifier == nil {
+		// The manifest is the opt-in signal used by the hub. Keep that rule
+		// here too, so a direct server mount cannot accidentally fall back to
+		// unsigned identity for a 1.2 plugin.
+		var identity struct {
+			ID        string `json:"id"`
+			PluginAPI string `json:"pluginApi"`
+		}
+		if json.Unmarshal(cfg.ManifestJSON, &identity) == nil {
+			if required, _ := pluginapi.AtLeast(identity.PluginAPI, "1.2"); required {
+				verifier = hub.NewContextVerifier(identity.ID)
+			}
+		}
+	}
+	protect := func(handler http.Handler) http.Handler {
+		if verifier == nil {
+			return handler
+		}
+		return verifier.Wrap(handler)
+	}
 
 	mux.HandleFunc("GET /ainsel-plugin.json", func(w http.ResponseWriter, r *http.Request) {
 		// The hub compares and stores this body, so it is written as-is
@@ -80,18 +108,18 @@ func New(cfg Config) http.Handler {
 		mux.Handle("GET /skills/", serveTree("/skills", cfg.Skills, skillContentTypes))
 	}
 
-	mux.HandleFunc("GET /api/hello", api.Hello(cfg.Version, cfg.Hub))
+	mux.Handle("GET /api/hello", protect(http.HandlerFunc(api.Hello(cfg.Version, cfg.Hub))))
 
 	if cfg.Settings != nil {
 		// The sub-mux carries the method patterns, so a wrong method on the
 		// mounted path is still a 405 with an Allow header.
-		mux.Handle("/api/settings", api.Settings(cfg.Settings))
+		mux.Handle("/api/settings", protect(api.Settings(cfg.Settings)))
 	}
 
 	if cfg.MCP != nil {
 		// No method pattern: the streamable-HTTP transport uses GET, POST and
 		// DELETE on the same path.
-		mux.Handle("/mcp", cfg.MCP)
+		mux.Handle("/mcp", protect(cfg.MCP))
 	}
 
 	// ServeMux answers a request whose path is not clean with a redirect to the

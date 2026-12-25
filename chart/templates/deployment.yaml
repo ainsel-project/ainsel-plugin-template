@@ -69,3 +69,16 @@ spec:
             capabilities:
               drop:
                 - ALL
+          # The 1.2 caller-context verifier reads current and previous keys
+          # from this directory on every request. The volume is read-only and
+          # optional so an old installation without the key Secret still starts;
+          # requests are rejected until the hub creates that Secret.
+          volumeMounts:
+            - name: plugin-key
+              mountPath: /etc/ainsel/plugin-key
+              readOnly: true
+      volumes:
+        - name: plugin-key
+          secret:
+            secretName: ainsel-plugin-{{ include "hello-world.pluginId" . }}-key
+            optional: true

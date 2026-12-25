@@ -14,6 +14,11 @@ import (
 	"github.com/ainsel-project/ainsel-plugin-template/internal/settings"
 )
 
+// legacyManifestJSON is the pre-1.2 form of the shipped manifest. The legacy
+// routing tests exercise that compatibility path; context_token_test.go uses
+// the current 1.2 manifest for the signed-contract tests.
+var legacyManifestJSON = []byte(strings.Replace(string(plugintemplate.ManifestJSON), `"pluginApi": "1.2"`, `"pluginApi": "1.1"`, 1))
+
 // testUI is a UI bundle with two assets — one at the root and one in a
 // subdirectory — so the /ui/ routes can be checked without a build step.
 func testUI() fs.FS {
@@ -28,7 +33,7 @@ func testUI() fs.FS {
 // the manifest through /ui/ must not end up serving it.
 func TestServerRoutes(t *testing.T) {
 	h := New(Config{
-		ManifestJSON: plugintemplate.ManifestJSON,
+		ManifestJSON: legacyManifestJSON,
 		UI:           testUI(),
 		Skills:       testSkills(),
 		Version:      "0.1.0",
@@ -50,7 +55,7 @@ func TestServerRoutes(t *testing.T) {
 			method:     http.MethodGet,
 			target:     "/ainsel-plugin.json",
 			wantStatus: http.StatusOK,
-			wantBody:   string(plugintemplate.ManifestJSON),
+			wantBody:   string(legacyManifestJSON),
 			wantType:   "application/json",
 		},
 		{
@@ -222,7 +227,7 @@ func TestServerMCPRoutesToHandler(t *testing.T) {
 		w.WriteHeader(http.StatusAccepted)
 	})
 	h := New(Config{
-		ManifestJSON: plugintemplate.ManifestJSON,
+		ManifestJSON: legacyManifestJSON,
 		UI:           testUI(),
 		MCP:          reached,
 		Version:      "0.1.0",
@@ -247,7 +252,7 @@ func TestServerMCPRoutesToHandler(t *testing.T) {
 // settings sub-mux, which the mount lets through).
 func TestServerSettingsRoutes(t *testing.T) {
 	h := New(Config{
-		ManifestJSON: plugintemplate.ManifestJSON,
+		ManifestJSON: legacyManifestJSON,
 		Version:      "0.1.0",
 		Settings:     settings.New("0.1.0"),
 	})
@@ -280,7 +285,7 @@ func TestServerSettingsRoutes(t *testing.T) {
 // text itself, because it is the agent's contract for what the tool answers.
 func TestServerServesShippedSkill(t *testing.T) {
 	h := New(Config{
-		ManifestJSON: plugintemplate.ManifestJSON,
+		ManifestJSON: legacyManifestJSON,
 		Skills:       plugintemplate.Skills(),
 		Version:      "0.1.0",
 	})
@@ -344,7 +349,7 @@ func TestServerServesShippedSkill(t *testing.T) {
 // same holds for a server without a skill tree: nothing is served under
 // /skills/ rather than something half-embedded.
 func TestServerWithoutUI(t *testing.T) {
-	h := New(Config{ManifestJSON: plugintemplate.ManifestJSON, Version: "0.1.0"})
+	h := New(Config{ManifestJSON: legacyManifestJSON, Version: "0.1.0"})
 
 	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
 	rec := httptest.NewRecorder()
@@ -380,7 +385,7 @@ func TestServerHelloUsesHub(t *testing.T) {
 	t.Cleanup(backend.Close)
 
 	h := New(Config{
-		ManifestJSON: plugintemplate.ManifestJSON,
+		ManifestJSON: legacyManifestJSON,
 		Version:      "0.1.0",
 		Hub:          hub.NewClient(backend.URL),
 	})

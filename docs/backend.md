@@ -9,9 +9,9 @@ patterns live in `internal/server/server.go`:
 | `/healthz` | GET (HEAD too) | `ok` — the liveness and readiness probe target. |
 | `/ui/*` | GET (HEAD too) | The embedded UI bundle. Directories are 404, never listed. |
 | `/skills/*` | GET (HEAD too) | The skill documents the manifest declares, as `text/markdown` — the hub fetches each `skills[].path` from here. Directories are 404, never listed. |
-| `/api/hello` | GET (HEAD too) | `{ "message": …, "version": … }`, plus `caller` and `lastInvocation` when there is a caller to report. Needs `X-Ainsel-Credential`; without one it answers `401 {"error":"missing credential"}` — see below. |
+| `/api/hello` | GET (HEAD too) | `{ "message": …, "version": … }`, plus `caller` and `lastInvocation` when there is a caller to report. For 1.2 needs a valid signed caller token and `X-Ainsel-Credential`; without the credential it answers `401 {"error":"missing credential"}`. |
 | `/api/settings` | GET, PUT | The per-role settings of the managed-agents pattern ([managed-agents.md](managed-agents.md)): GET lists every `(role, field)` with its effective value, dirty flag and shipped default; PUT applies a batch of edits (marking them dirty) or resets, refusing a bad batch whole with field-level errors. Needs the credential, and an admin caller on top: no credential is the same 401, a non-admin is `403 {"error":"admin required"}`. No store configured (`Config.Settings` nil) leaves the route unmounted — a 404. |
-| `/mcp` | any method | The MCP endpoint: mounted without a method pattern, because the streamable-HTTP transport uses GET, POST and DELETE on this one path. |
+| `/mcp` | any method | The MCP endpoint: mounted without a method pattern, because the streamable-HTTP transport uses GET, POST and DELETE on this one path. For 1.2 it requires the signed caller token. |
 
 Anything else is a 404: a plugin owns its namespace and has nothing to fall
 back on. Requests whose path contains a `..` segment are rejected before
@@ -59,9 +59,8 @@ startup, so the manifest, this route and the MCP endpoint can never disagree.
 Two fields appear only when there is something to report:
 
 - **`caller`** — `{ "username": …, "groups": [ {id, name, role} ] }`, read from
-  the context the hub forwarded. Absent when the hub described no caller: a
-  context that is missing or undecodable is no caller, and an agent's call never
-  carries one. The subject, the permissions and the admin flag are left out on
+  the verified caller in the signed context token. It is absent when there is no
+  interactive caller to report. The subject, the permissions and the admin flag are left out on
   purpose: the reply carries a greeting, and a caller who wants their own
   identity can ask `GET /api/v1/plugin-context` — which the hub answers for the
   plugin's own credential too.
@@ -93,9 +92,11 @@ reconcile pass's trigger to hang on, described in the pattern doc.
 
 ## Behind the hub
 
-Only the hub talks to the plugin (the NetworkPolicy enforces it — see
-[packaging.md](packaging.md)). The hub authenticates the caller, and then hands
-your handler a request that says who it came from and how to call back.
+The hub is the only client allowed by the NetworkPolicy (see
+[packaging.md](packaging.md)), but that is defence in depth, not authentication.
+For a `pluginApi: "1.2"` plugin the hub signs a caller-context token for every
+API and MCP request; the plugin verifies that token before using any caller
+claims. Public manifest, health, UI and skill routes do not require it.
 
 ### What the hub sends you
 
@@ -110,14 +111,17 @@ header a caller could have forged or smuggled — `Authorization`, `Cookie`,
 | `X-Ainsel-Plugin-Id` | The plugin id the hub routed by. |
 | `X-Ainsel-Forwarded-Prefix` | `/api/v1/plugins/<id>/<surface>` — the mount it came through. The request path is already rewritten to the plugin-relative one (`/api/hello`, not the mount), so this is only for building a URL back out. |
 | `X-Ainsel-Credential` | `ainselp_<jwt>` — a short-lived credential standing for the caller, for calling the hub back. **api and mcp requests made by an authenticated user, and every MCP call the hub makes for an agent** (there it is kind `agent`, subject `agent:<name>`). |
-| `X-Ainsel-Context` | The caller, as JSON in base64url without padding. Same condition as the credential, less the agent's call: the hub sends no context for an agent. |
-| `X-Ainsel-Invocation-Id` | The agent invocation an MCP call belongs to, `^[A-Za-z0-9._:-]{1,128}$`. Only on the calls the hub makes for an agent, and absent when the runtime sent none ([mcp.md](mcp.md)). |
+| `X-Ainsel-Context-Token` | HS256 JWT signed with this plugin's key: issuer `ainsel-hub`, audience and `pluginId` equal to the plugin id, and a short `exp`. This is the 1.2 identity. |
+| `X-Ainsel-Context` | Legacy base64url JSON caller context, retained for pre-1.2 plugins. A 1.2 plugin never uses it as an identity fallback. |
+| `X-Ainsel-Invocation-Id` | Legacy agent invocation header, `^[A-Za-z0-9._:-]{1,128}$`. For 1.2 the invocation comes from the signed token's `invocationId` claim. |
 
-So a header that arrives with an `X-Ainsel-` prefix came from the hub, and its
-absence is normal: a request with no user behind it (and a plugin run on its own)
-carries none of them.
+The hub strips incoming `X-Ainsel-*` headers before adding its own. The plugin
+also removes the legacy identity headers after verifying a 1.2 token, so a
+spoofed header cannot override the verified caller. The signed token carries
+the same caller fields as the old context blob:
 
-`X-Ainsel-Context` decodes to:
+The token's claims have this shape (the old context blob used the same field
+names):
 
 ```json
 {
@@ -134,40 +138,29 @@ carries none of them.
 
 `kind` is `user`, `agent` or `plugin`; `permissions` is the plugin's approved
 set — the ceiling on what this caller gets through it; `invocationId` is empty
-for a request the hub did not start as part of an invocation. Read it with
-`hub.CallerFromRequest` (`internal/hub/caller.go`), which treats a missing or
-undecodable header as "no caller" — never a 500, because the plugin does not
-own that header and must not blame the caller for it. The MCP endpoint stages
-the same caller onto the tool call's context, so a tool can greet the caller
-too.
+for a request the hub did not start as part of an invocation. `internal/hub/context_token.go` verifies the HS256 signature, `iss`, `aud`,
+`pluginId`, `kid`, and `exp` (with five seconds of clock skew), then stages the
+verified caller and invocation on the request context. `hub.CallerFromRequest`
+prefers that verified caller. Missing, malformed, or invalid tokens are 401;
+there is no unsigned-context fallback. The pre-1.2 decoder still treats a bad
+legacy header as "no caller" for compatibility. The MCP endpoint stages the
+verified caller and invocation onto the tool call's context.
 
-### The 401 rule: no credential, no answer
+### The 401 rule: no verified caller, no answer
 
-A route that answers a question about the caller has exactly one honest answer
-when the caller's credential is missing: `401` with
-`{"error":"missing credential"}`. That is the platform's rule for every plugin
-backend, and `internal/api/hello.go` is the three lines of it:
+For a 1.2 plugin, a missing or invalid `X-Ainsel-Context-Token` is rejected by
+the server with `401` before the API or MCP handler runs. This happens even if
+an unsigned `X-Ainsel-Context`, credential, or invocation header is present.
+After a valid token, the existing scoped-credential rule still applies to API
+routes that call the hub: `GET /api/hello` and `/api/settings` answer
+`401 {"error":"missing credential"}` when the credential is absent. The
+credential is used for the hub callback; it is not caller identity.
 
-```go
-credential := hub.CredentialFromRequest(r)
-if credential == "" {
-    missingCredential(w)   // 401 {"error":"missing credential"}
-    return
-}
-```
-
-The wrong answer is the tempting one: carry on and reply as the plugin itself.
-The request then succeeds, the page renders, and what is in it is whatever the
-plugin's own identity may see — which reads to the reader exactly like what
-*they* may see. So a plugin never falls back to its own identity for a question
-about somebody else; it says it has no caller and stops.
-
-A credential with no usable context is a different case, and it is not a
-failure: `X-Ainsel-Context` is the hub's description of the caller, and a value
-this plugin cannot decode is no description. The route still answers `200`, with
-no `caller` field — the greeting needs no context, and a caller it cannot read is
-no reason to fail the request. The credential is the part that has to be there,
-because it is the part that makes a later call to the hub a call the hub accepts.
+With a valid signed caller but no credential, the API route stops rather than
+greeting as the plugin itself. With a valid signed caller and credential, the
+verified groups, permissions, admin flag, and invocation are available to the
+handler and MCP tool. A non-user caller's `isAdmin` claim is cleared during
+verification.
 
 ### The credential, and calling the hub back
 
@@ -226,7 +219,7 @@ apply the scoping: plugin pages are installation-wide, what they show is
 filtered per caller.
 
 - **Interactive (a user behind the request):** the caller and their groups are
-  already in `X-Ainsel-Context`. To ask "which of these may this caller read?",
+  already verified from the signed token. To ask "which of these may this caller read?",
   post `{"resourceType","names"}` to `POST /api/v1/plugin-context/visible`
   with the request's own credential — `resourceType` is one of `agent`,
   `agent-image`, `connector`, `trigger`, `mcp-server`, `persona`, `skill`
@@ -296,8 +289,9 @@ no background work to do, so `internal/hub/` stops at the per-request client.
 2. Mount it in `internal/server/server.go` under the `api.basePath` prefix.
 3. Read the caller with `hub.CallerFromRequest`; call back with
    `hub.CredentialFromRequest` and the client from `hub.NewClient(os.Getenv("HUB_URL"))`.
-   Treat "no caller", "no credential" and "no hub" as answers, not failures —
-   except where the route is about the caller, where "no credential" is a 401.
+   Treat a verified caller, credential, and hub response as the request contract;
+   missing or invalid signed tokens are rejected by the 1.2 middleware before the
+   handler, and a missing credential remains a 401 on caller-facing routes.
 4. If it lists anything of the caller's, filter it through
    `POST /api/v1/plugin-context/visible` and copy `visibility_test.go` next to
    the handler.
