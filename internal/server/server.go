@@ -75,10 +75,15 @@ func New(cfg Config) http.Handler {
 			ID        string `json:"id"`
 			PluginAPI string `json:"pluginApi"`
 		}
-		if json.Unmarshal(cfg.ManifestJSON, &identity) == nil {
-			if required, _ := pluginapi.AtLeast(identity.PluginAPI, "1.2"); required {
-				verifier = hub.NewContextVerifier(identity.ID)
-			}
+		if err := json.Unmarshal(cfg.ManifestJSON, &identity); err != nil {
+			// An unreadable manifest must not silently disable authentication.
+			// An empty plugin id makes every token fail verification.
+			verifier = hub.NewContextVerifier("")
+		} else if required, err := pluginapi.AtLeast(identity.PluginAPI, "1.2"); err != nil {
+			// Likewise, an invalid version must not fall back to legacy headers.
+			verifier = hub.NewContextVerifier("")
+		} else if required {
+			verifier = hub.NewContextVerifier(identity.ID)
 		}
 	}
 	protect := func(handler http.Handler) http.Handler {

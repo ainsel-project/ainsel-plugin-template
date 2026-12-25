@@ -115,3 +115,24 @@ func TestSignedContextProtectsAPIAndMCPButNotPublicRoutes(t *testing.T) {
 		t.Fatalf("agent with forged admin claim status = %d, want 403", res.Code)
 	}
 }
+
+func TestServerFailsClosedWhenManifestCannotEnableVerifier(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		manifest string
+	}{
+		{name: "malformed manifest", manifest: `{"id":`},
+		{name: "invalid plugin api", manifest: `{"id":"hello-world","pluginApi":"invalid","version":"0.1.0"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := New(Config{ManifestJSON: []byte(tc.manifest), Version: "0.1.0"})
+			req := httptest.NewRequest(http.MethodGet, "/api/hello", nil)
+			req.Header.Set("X-Ainsel-Credential", "scoped")
+			res := httptest.NewRecorder()
+			h.ServeHTTP(res, req)
+			if res.Code != http.StatusUnauthorized {
+				t.Fatalf("status = %d, want 401", res.Code)
+			}
+		})
+	}
+}
