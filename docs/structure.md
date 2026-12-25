@@ -45,18 +45,17 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
 │   │                         upgrade adopt new defaults for un-edited fields and
 │   │                         keep edited ones (the winner rule); in memory —
 │   │                         a real plugin persists it (docs/managed-agents.md)
-│   ├── hub/caller.go         the caller the hub forwards in X-Ainsel-Context and
-│   │                         the invocation id it forwards in
-│   │                         X-Ainsel-Invocation-Id: decode (a bad value is "no
-│   │                         caller"/"no id", never an error), plus the context
-│   │                         staging the MCP transport uses
+│   ├── hub/caller.go         legacy caller and invocation decoding, with a
+│   │                         preference for the verified 1.2 request context
+│   ├── hub/context_token.go  HS256 caller-token verification, current/previous
+│   │                         key rotation, and verified request-context staging
 │   ├── hub/client.go         calls the hub with the request's credential at
 │   │                         $HUB_URL; no client at all when HUB_URL is empty
 │   ├── mcp/server.go         the MCP endpoint: mcp-go server named by the
 │   │                         pluginName const, tool `hello` (annotated read-only,
 │   │                         audience `both` in the manifest), streamable HTTP,
-│   │                         stateless; caller and invocation id read off the
-│   │                         request and staged on the tool call's context
+│   │                         stateless; verified caller and invocation staged on
+│   │                         the tool call's context
 ├── ui/
 │   ├── package.json          pnpm package `hello-world-ui`; react/react-dom are
 │   │                         peer deps
@@ -109,9 +108,9 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
   unreachable) — and takes its version from it, so the manifest,
   `GET /api/hello` and the MCP endpoint always report the same one.
 - **Handlers stay hub-agnostic.** Nothing under `internal/api` assumes a hub is
-  in front of it: the same code runs standalone and behind the hub proxy,
-  because the hub's headers are read as optional input (`hub.CallerFromRequest`
-  says whether there was a caller) and the hub client is nil when `HUB_URL` is
+  in front of it: the same code runs standalone and behind the hub proxy. For
+  1.2, the server installs the signed-context verifier automatically; pre-1.2
+  requests retain the legacy headers. The hub client is nil when `HUB_URL` is
   empty. A route that cannot answer without a hub is a bug in this template.
 - **The manifest parser is AInsel's own package.** The template imports
   `pluginapi "github.com/ainsel-project/ainsel/shared/api/plugin"` — the same

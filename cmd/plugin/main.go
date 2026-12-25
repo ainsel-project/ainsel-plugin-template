@@ -79,6 +79,10 @@ func run() error {
 	// in its own store (docs/managed-agents.md). A real plugin also runs the
 	// startup pass here — adopt stale un-edited defaults, then reconcile.
 	settingsStore := settings.New(m.Version)
+	var contextVerifier *hub.ContextVerifier
+	if required, _ := pluginapi.AtLeast(m.PluginAPI, "1.2"); required {
+		contextVerifier = hub.NewContextVerifier(m.ID)
+	}
 
 	srv := &http.Server{
 		Addr:              ":" + port,
@@ -87,13 +91,14 @@ func run() error {
 		WriteTimeout:      writeTimeout,
 		IdleTimeout:       idleTimeout,
 		Handler: server.New(server.Config{
-			ManifestJSON: plugintemplate.ManifestJSON,
-			UI:           plugintemplate.UI(),
-			Skills:       plugintemplate.Skills(),
-			MCP:          mcp.NewHandler(m.Version),
-			Version:      m.Version,
-			Hub:          hubClient,
-			Settings:     settingsStore,
+			ManifestJSON:    plugintemplate.ManifestJSON,
+			UI:              plugintemplate.UI(),
+			Skills:          plugintemplate.Skills(),
+			MCP:             mcp.NewHandler(m.Version),
+			Version:         m.Version,
+			Hub:             hubClient,
+			Settings:        settingsStore,
+			ContextVerifier: contextVerifier,
 		}),
 	}
 

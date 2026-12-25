@@ -56,10 +56,11 @@ the SDK's client, instead of shipping plain markup and a hand-written path.
 pnpm add --save-dev @ainsel/plugin-sdk@^1.1 react
 ```
 
-**Pick the version from the oldest AInsel you want to run on**, and keep the SDK
-minor equal to the manifest's `pluginApi` (`1.1.x` ↔ `pluginApi: "1.1"`; patch
-releases only fix the SDK). AInsel 0.3.0 and later host plugin API `1.1` and take
-`@ainsel/plugin-sdk@^1.1`. Dev dependencies are enough on purpose: at runtime the
+**Pick the version from the oldest AInsel you want to run on**. The `@^1.1`
+SDK used by this template remains compatible with `pluginApi: "1.2"`; the signed
+caller-context contract is enforced by the Go backend, not by a new UI SDK API.
+Choose a newer SDK only when its own API is needed. Dev dependencies are enough
+on purpose: at runtime the
 console hands your module its own React and SDK, so neither ends up in your
 bundle ([Externals](#externals-never-bundle-react-or-the-sdk)).
 

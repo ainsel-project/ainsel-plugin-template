@@ -225,9 +225,9 @@ Notes for a dev install:
 - The page, the slot and the caller context work in the console, and so does the
   tool: the hub lists it and calls it, with the audience from the manifest
   deciding who may reach it ([mcp.md](mcp.md)). The page is built on AInsel's SDK
-  — `@ainsel/plugin-sdk`, a dev dependency, whose minor has to equal the
-  manifest's `pluginApi` (`^1.1` ↔ `"1.1"`, and AInsel 0.3.0 and later host
-  `1.1`) — so it renders the console's primitives and reaches its own backend
+  — `@ainsel/plugin-sdk@^1.1`, a dev dependency compatible with the manifest's
+  `pluginApi` `"1.2"`; the signed caller-context contract is a backend concern —
+  so it renders the console's primitives and reaches its own backend
   through the SDK's client ([ui.md](ui.md)).
 
 Uninstall is the other half of the loop: `helm uninstall` removes what this chart

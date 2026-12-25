@@ -3,7 +3,8 @@ module github.com/ainsel-project/ainsel-plugin-template
 go 1.26.1
 
 require (
-	github.com/ainsel-project/ainsel/shared/api v0.0.0-20261027195249-68f15d2171b6
+	github.com/ainsel-project/ainsel/shared/api v0.0.0-20261225114004-e21bcd2ba1f0
+	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/mark3labs/mcp-go v1.2.1
 )
 

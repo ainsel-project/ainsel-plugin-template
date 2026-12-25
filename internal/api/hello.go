@@ -31,7 +31,7 @@ type HelloResponse struct {
 	LastInvocation *hub.Invocation `json:"lastInvocation,omitempty"`
 }
 
-// HelloCaller is the part of the forwarded caller the reply carries: a name to
+// HelloCaller is the part of the verified caller the reply carries: a name to
 // greet and the groups to greet them in. The subject, the permissions and the admin
 // flag stay out — the console asked for a greeting, and the hub already tells a
 // caller who they are, at GET /api/v1/plugin-context.

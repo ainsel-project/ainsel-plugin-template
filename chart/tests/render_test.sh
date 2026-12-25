@@ -65,6 +65,11 @@ for want in \
   'runAsGroup: 65532' \
   'readOnlyRootFilesystem: true' \
   'allowPrivilegeEscalation: false' \
+  'name: plugin-key' \
+  'mountPath: /etc/ainsel/plugin-key' \
+  'readOnly: true' \
+  'optional: true' \
+  'secretName: ainsel-plugin-hello-world-key' \
   'seccompProfile:' \
   'type: RuntimeDefault' \
   '- ALL' \

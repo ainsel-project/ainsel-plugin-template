@@ -16,6 +16,9 @@ one endpoint of its own.
 - **Stateless** (`WithStateLess(true)`): no session between requests, so any
   replica answers any request. That is what a plugin behind a Service/load
   balancer needs — no sticky sessions.
+- For `pluginApi: "1.2"`, the HTTP handler is wrapped by the signed caller
+  context verifier. A request without a valid `X-Ainsel-Context-Token` gets
+  `401`; an unsigned legacy context cannot be used as a fallback.
 - **Identity = plugin id + manifest version**: `NewMCPServer(pluginName,
   version)`. The *name* is the `pluginName` constant in
   `internal/mcp/server.go`, not a value read from the manifest — renaming your
@@ -103,17 +106,14 @@ of a plugin, and there are three ways it comes through:
 |---|---|---|
 | AInsel's MCP server (`GET /api/internal/plugin-tools`, `POST /api/v1/plugin-tools/call`) | operators — an MCP client of AInsel's, an IDE, a person | a **user** credential, no invocation id |
 | the hub's agent endpoint (`POST /api/internal/plugins/<id>/agent-mcp`) | agent runtimes, through the `plugin-<id>` row | an **agent** credential and `X-Ainsel-Invocation-Id`, no context |
-| the hub proxy (`/api/v1/plugins/<id>/mcp`) | a user's client pointed at your own endpoint | a user credential *and* `X-Ainsel-Context` |
+| the hub proxy (`/api/v1/plugins/<id>/mcp`) | a user's client pointed at your own endpoint | a user credential *and* the signed caller-context token |
 
 **The list comes from the plugin, asked as the plugin.** AInsel's MCP server
 polls the hub for the operator tool list (every 15 s by default) and the hub asks
-each Ready plugin for its `tools/list` — with that plugin's **background
-credential**, its own identity, because a list that serves every caller belongs
-to no caller in particular. No `X-Ainsel-Context` arrives with it: there is no
-caller to describe. A plugin whose `tools/list` demanded a caller's header would
-vanish from every list rather than answer "none", which is why the endpoint here
-answers with no headers at all — `internal/mcp/server_test.go` asks exactly that
-way.
+each Ready plugin for its `tools/list` with a plugin-scoped signed token. The
+token describes the plugin's own background identity, not an interactive user;
+it can have no caller, but it still authenticates the request. Pre-1.2 plugins
+continue to use the legacy request without a caller header.
 
 **A call carries whoever made it.**
 
@@ -131,11 +131,11 @@ way.
 - A call through the proxy carries the user's credential and their context, the
   same headers an `api` request gets.
 
-Both headers are read off the request and staged onto the tool call's context by
-the transport's context function in `internal/mcp/server.go` — a tool is handed a
-context, not the request. `hub.InvocationIDFromRequest` is what validates the
-shape, and a value that does not match is treated as no id rather than rendered
-as one.
+For 1.2, the verified caller and invocation are staged onto the tool call's
+context by the transport's context function in `internal/mcp/server.go` — a tool
+is handed a context, not the request. `hub.InvocationIDFromRequest` validates the
+legacy invocation header for pre-1.2 requests; signed requests use the verified
+`invocationId` claim instead.
 
 A tool-level failure is not a call failure: it comes back inside the result as
 `isError` and the hub passes the result through unchanged — the caller sees a
@@ -143,16 +143,17 @@ failed call, not a broken plugin.
 
 ## Testing it locally
 
-The endpoint speaks JSON-RPC over HTTP; no client and no headers beyond the two
-content ones are needed for a smoke test:
+The endpoint speaks JSON-RPC over HTTP. For a 1.2 plugin, include the hub's
+signed `X-Ainsel-Context-Token` header in addition to the content headers; a
+request without it is a 401. The tests construct tokens directly:
 
 ```bash
 curl -s -X POST localhost:8080/mcp \
   -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+  -H "X-Ainsel-Context-Token: $SIGNED_CALLER_TOKEN" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"hello","arguments":{"name":"builder"}}}'
 ```
 
-To see what the hub's own list call gets, ask for `tools/list` the same way.
 `internal/mcp/server_test.go` exercises initialize, `tools/list` and
-`tools/call` end to end against an `httptest` server, including a call that
-carries only an invocation id and one that carries a caller.
+`tools/call` end to end against an `httptest` server, including signed and
+legacy requests.

@@ -29,8 +29,9 @@ run, in the order it pays off.
       validation and the manifest/mount route check are your first gate; then:
       `curl -s localhost:8080/ainsel-plugin.json | jq .id`,
       `curl -s localhost:8080/skills/hello/SKILL.md | head -3`, a `tools/list`
-      against `/mcp` (no headers beyond the two content ones — the hub asks as
-      the plugin), and `curl -s "localhost:8080/api/hello?agent=builder"`, which
+      against `/mcp` with a signed `X-Ainsel-Context-Token` (the hub asks as
+      the plugin), and `curl -s "localhost:8080/api/hello?agent=builder"` with the
+      same signed token, which
       must be `401 {"error":"missing credential"}`: standalone there is no
       caller to greet.
 - [ ] `make image` — the three-stage Docker build succeeds from a clean
@@ -59,9 +60,9 @@ run, in the order it pays off.
       still name no prefix — an operator's name and an agent's name are
       different strings, and one description serves both
       ([mcp.md](mcp.md)).
-- [ ] `@ainsel/plugin-sdk` is still the minor that matches `pluginApi` (`^1.1` ↔
-      `"1.1"`), and the bundle still contains neither React nor the SDK
-      ([ui.md](ui.md)).
+- [ ] `@ainsel/plugin-sdk@^1.1` still supports this manifest's `pluginApi`
+      `"1.2"` caller-context contract, and the bundle still contains neither
+      React nor the SDK ([ui.md](ui.md)).
 - [ ] If the plugin lists anything of the caller's: the list goes through
       `POST /api/v1/plugin-context/visible`, and the copied
       `visibility_test.go` is in the suite and green

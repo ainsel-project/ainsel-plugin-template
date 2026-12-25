@@ -93,6 +93,9 @@ type Caller struct {
 // owns that header, and a plugin that answered 500 over a value it does not control
 // would be blaming the caller for something upstream of them.
 func CallerFromRequest(r *http.Request) (Caller, bool) {
+	if caller, ok := CallerFromContext(r.Context()); ok {
+		return caller, true
+	}
 	raw := r.Header.Get(contextHeader)
 	if raw == "" {
 		return Caller{}, false
@@ -130,6 +133,9 @@ func CredentialFromRequest(r *http.Request) string {
 // is still identifiable by it, which is what makes an answer that names it worth
 // having.
 func InvocationIDFromRequest(r *http.Request) string {
+	if id := InvocationIDFromContext(r.Context()); id != "" {
+		return id
+	}
 	id := r.Header.Get(invocationHeader)
 	if !invocationIDPattern.MatchString(id) {
 		return ""

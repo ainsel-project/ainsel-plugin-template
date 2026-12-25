@@ -20,7 +20,7 @@ The shipped manifest:
   "displayName": "Hello World",
   "version": "0.1.0",
   "description": "Example plugin: one page, one slot, one API route, one MCP tool.",
-  "pluginApi": "1.1",
+  "pluginApi": "1.2",
   "ui": {
     "entry": "/ui/index.js",
     "pages": [{ "path": "/", "label": "Hello", "section": "Plugins", "icon": "hand", "component": "HelloPage" }],
@@ -47,7 +47,7 @@ The shipped manifest:
 | `displayName` | yes | Non-empty; shown in the console before the plugin has been reached. |
 | `version` | yes | Non-empty; the API and the MCP endpoint report this exact value, because they read it from the parsed manifest. |
 | `description` | no | One line about what the plugin does. |
-| `pluginApi` | yes | `"MAJOR.MINOR"` — nothing else: no patch part, no prerelease suffix. Compatible with a host when the majors are equal and your minor is not greater than the host's. AInsel implements `1.1`; a `1.0` manifest stays valid. |
+| `pluginApi` | yes | `"MAJOR.MINOR"` — nothing else: no patch part, no prerelease suffix. Compatible with a host when the majors are equal and your minor is not greater than the host's. AInsel implements `1.2`; older compatible manifests remain valid. |
 | `ui.entry` | with `ui` | Plugin-relative path of the ES module the console imports (`/ui/index.js`). |
 | `ui.pages[]` | no | Navigation entries: `path` (required, unique within the manifest, relative to the plugin's namespace), `label`, `section`, `icon`, `component`, `visibility`. See below. |
 | `ui.pages[].component` | no | Name of the exported component that renders the page, matching `^[A-Za-z_$][A-Za-z0-9_$]*$`. Empty means the module's `default` export. The console reads exactly that name out of your entry module, so the export has to exist ([ui.md](ui.md)). |
@@ -197,6 +197,6 @@ slot, declares an audience for its tool, and keeps every skill rule.
 
 One note on versions: `component`, `visibility`, `mcp.audience` and `skills[]`
 are the manifest `1.1` additions, and the shipped manifest uses all four — so it
-targets `pluginApi: "1.1"`, the host's own minor. A `1.0` manifest stays valid on
-this host; a `1.2` one is refused with reason `Incompatible` rather than partly
-understood ([mcp.md](mcp.md), [skills](#skills)).
+targets `pluginApi: "1.2"`, the host's own minor. A `1.0` or `1.1` manifest
+stays valid on this host; a newer incompatible minor is refused rather than
+partly understood ([mcp.md](mcp.md), [skills](#skills)).

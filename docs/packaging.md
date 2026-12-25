@@ -57,6 +57,12 @@ tag could be repointed after signing. So deployments always name
   distroless image writes nothing, so it runs strict. One replica; raise it per
   install.
 
+  For the 1.2 caller-context contract the Deployment also mounts the existing
+  `ainsel-plugin-<id>-key` Secret at `/etc/ainsel/plugin-key` (read-only), if
+  that Secret exists. The verifier reads `current` and `previous` on every
+  request so key rotation does not require a pod restart; each key is at least
+  32 bytes. The chart does not generate or replace the key material.
+
   The pod template carries **`ainsel.io/plugin: "true"`**, the label AInsel
   selects plugin pods by — its own NetworkPolicy admits the hub and its operator
   to pods with that label, so a pod without it gets no traffic at all. It is a
