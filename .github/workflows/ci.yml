@@ -16,7 +16,7 @@ permissions:
 jobs:
   ci:
     name: Test and build
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || 'ainsel-runners' }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@v5
