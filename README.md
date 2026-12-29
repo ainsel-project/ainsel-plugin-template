@@ -149,10 +149,10 @@ for the fields and headers,
 [writing a plugin](https://github.com/ainsel-project/ainsel/blob/main/docs/writing-a-plugin.md)
 for the walkthrough; both verified against AInsel `main` at `cc0738c`. The
 console's shared layout classes the example pages use (`stack`, `gap-sm`,
-`text-*`) postdate that pin — they need AInsel
-[ainsel#398](https://github.com/ainsel-project/ainsel/pull/398) and
-[#399](https://github.com/ainsel-project/ainsel/pull/399) in the console build;
-on an older console the pages render unstyled (see [docs/ui.md](docs/ui.md) §CSS).
+`text-*`) postdate that pin — they ship with AInsel **v0.4.0**
+([ainsel#398](https://github.com/ainsel-project/ainsel/pull/398),
+[#399](https://github.com/ainsel-project/ainsel/pull/399)), the minimum console
+for the example pages; on an older console they render unstyled (see [docs/ui.md](docs/ui.md) §CSS).
 
 Background:
 [design: first plugins & template](docs/design/2026-10-22-first-plugins-design.md),
