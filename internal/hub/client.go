@@ -120,8 +120,11 @@ const invocationsPath = "/api/v1/invocations"
 // filter resolves ids, not display names. The hub answers with the list newest first,
 // so the row asked for is the first one it sends and the limit says one is enough.
 //
-// What the credential allows is what comes back: a caller who cannot read that agent
-// gets a *StatusError with Code 403, which is an answer rather than a failure.
+// What the credential allows is what comes back. A caller who cannot read that agent
+// gets a *StatusError with Code 404, the same opaque answer as for an agent that does
+// not exist: the hub does not say which of the two it was. 403 is left for gates on
+// the caller rather than the agent (a plugin permission it was not approved for, an
+// admin-only route). Each of these is an answer rather than a failure.
 func (c *Client) LastInvocation(ctx context.Context, credential, agent string) (*Invocation, error) {
 	var page struct {
 		Invocations []Invocation `json:"invocations"`
