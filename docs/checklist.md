@@ -12,7 +12,7 @@ run, in the order it pays off.
 - [ ] The two copies of the display name match: manifest `displayName` =
       `chart/templates/plugin.yaml` `displayName` (the `Plugin` CR is what the
       console lists before the plugin has been reached).
-- [ ] `image.repository` in `chart/values.yaml`, `IMAGE` in the `Makefile` and
+- [ ] `global.imageRegistry` + `image.repository` in `chart/values.yaml`, `IMAGE` in the `Makefile` and
       in `.github/workflows/release.yml`, and the CI tag in
       `.github/workflows/ci.yml` all name the same image.
 

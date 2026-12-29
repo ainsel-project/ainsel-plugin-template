@@ -8,8 +8,10 @@ by rendering the `Plugin` resource.
 ## Values that matter
 
 ```yaml
+global:
+  imageRegistry: ghcr.io/ainsel-project   # prefixed to image.repository
 image:
-  repository: ghcr.io/ainsel-project/ainsel-plugin-template
+  repository: ainsel-plugin-template
   digest: ""            # required — the chart refuses to render without it
 service:
   port: 8080
@@ -26,6 +28,29 @@ networkPolicy:
     - app.kubernetes.io/component: hub
     - app.kubernetes.io/component: event-gateway-operator
 ```
+
+## The image reference: registry + repository
+
+The image is `<global.imageRegistry>/<image.repository>@<image.digest>`, the
+same convention as AInsel's own chart (its `ainsel.image` helper), so a mirror,
+an air-gapped cluster or a fork's own registry is **one value**:
+
+```bash
+--set global.imageRegistry=registry.internal:5000
+```
+
+The rule (`hello-world.imageRepository` in `chart/templates/_helpers.tpl`,
+pinned by `chart/tests/render_test.sh`):
+
+- A repository whose first path segment looks like a registry host — it contains
+  `.` or `:`, or is `localhost` — is used **verbatim**. `--set
+  image.repository=ghcr.io/<org>/<image>` keeps working unchanged.
+- A repository that already starts with `<imageRegistry>/` is not prefixed twice.
+- `global.imageRegistry: ""` renders the repository as-is (a plain Docker Hub
+  `org/image`).
+
+The Deployment and the `Plugin` resource both render through that helper, so
+the image AInsel verifies is always the image that runs.
 
 ## Digest pinning: the chart's one hard rule
 
@@ -94,7 +119,7 @@ tag could be repointed after signing. So deployments always name
       name: <fullname>       # the Service this chart creates
       port: 8080
     image:
-      repository: ghcr.io/ainsel-project/ainsel-plugin-template
+      repository: ghcr.io/ainsel-project/ainsel-plugin-template   # registry + repository
       digest: sha256:…       # required
     disabled: false
     approvedPermissions: []  # omitted when empty

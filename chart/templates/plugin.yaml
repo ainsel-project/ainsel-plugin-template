@@ -20,7 +20,7 @@ spec:
     name: {{ include "hello-world.fullname" . }}
     port: {{ .Values.service.port }}
   image:
-    repository: {{ .Values.image.repository }}
+    repository: {{ include "hello-world.imageRepository" . }}
     digest: {{ required "image.digest is required" .Values.image.digest }}
   disabled: {{ .Values.plugin.disabled }}
   {{- with .Values.plugin.approvedPermissions }}

@@ -65,3 +65,25 @@ a selector cannot change once the Deployment exists.
 {{ include "hello-world.labels" . }}
 ainsel.io/plugin: "true"
 {{- end -}}
+
+{{/*
+The image repository the Deployment and the Plugin resource both name, composed
+from global.imageRegistry and image.repository by the rule AInsel's own chart
+uses (`ainsel.image`): the registry is prefixed unless it is empty, the
+repository already starts with it, or the repository's first path segment looks
+like a registry host (contains "." or ":", or is "localhost"). The digest is
+added by the callers, which also enforce that it is set.
+*/}}
+{{- define "hello-world.imageRepository" -}}
+{{- $repo := .Values.image.repository | default "" -}}
+{{- $global := .Values.global | default dict -}}
+{{- $registry := $global.imageRegistry | default "" -}}
+{{- if and $registry $repo -}}
+{{-   $first := splitList "/" $repo | first -}}
+{{-   $looksLikeRegistry := or (contains "." $first) (contains ":" $first) (eq $first "localhost") -}}
+{{-   if and (not $looksLikeRegistry) (not (hasPrefix (printf "%s/" $registry) $repo)) -}}
+{{-     $repo = printf "%s/%s" $registry $repo -}}
+{{-   end -}}
+{{- end -}}
+{{- $repo -}}
+{{- end -}}
