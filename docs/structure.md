@@ -78,7 +78,8 @@ manifest points at. This is the repo as it actually stands (plus `go.mod` /
 │                             .gitkeep is committed
 ├── chart/
 │   ├── Chart.yaml            name = plugin id
-│   ├── values.yaml           image.repository, required image.digest, service.port,
+│   ├── values.yaml           global.imageRegistry, image.repository, required
+│   │                         image.digest, service.port,
 │   │                         hub.url, plugin.{create,disabled,approvedPermissions,
 │   │                         groupAccess}, networkPolicy.{enabled,allowFrom}, resources
 │   ├── templates/            _helpers.tpl (pluginId, names, labels),

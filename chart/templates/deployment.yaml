@@ -29,7 +29,7 @@ spec:
         - name: plugin
           # Pinned by digest, the same digest the Plugin resource carries, so
           # what runs is what the hub registered and what release signing bound.
-          image: "{{ .Values.image.repository }}@{{ required "image.digest is required" .Values.image.digest }}"
+          image: "{{ include "hello-world.imageRepository" . }}@{{ required "image.digest is required" .Values.image.digest }}"
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

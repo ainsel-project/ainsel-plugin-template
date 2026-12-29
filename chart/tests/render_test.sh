@@ -247,6 +247,48 @@ for bad in 'networkPolicy.allowFrom=null' 'networkPolicy.allowFrom[0]=null'; do
   esac
 done
 
+# --- (c2) the image repository composes from global.imageRegistry ----------
+#
+# Same rule as AInsel's own `ainsel.image` helper: the registry is prefixed to a
+# bare repository, a repository that already names a registry host is used
+# verbatim, and an empty registry renders the repository as-is. The Deployment
+# and the Plugin resource must agree, because AInsel verifies the Plugin's
+# repository@digest against what runs.
+
+# image_of prints the Deployment image and the Plugin repository@digest, one per line.
+image_of() {
+  local rendered
+  rendered="$(render "$@")"
+  sed -nE 's/^[[:space:]]*image: "?([^"]+)"?$/\1/p' <<<"$rendered"
+  awk '/^kind: Plugin/{p=1} p && /^[[:space:]]+repository:/{r=$2} p && /^[[:space:]]+digest:/{print r "@" $2; exit}' <<<"$rendered"
+}
+
+expect_image() {
+  local want="$1" desc="$2"
+  shift 2
+  local got
+  got="$(image_of "$@")"
+  [[ "$got" == "${want}"$'\n'"${want}" ]] ||
+    fail "$desc: Deployment and Plugin should both be ${want}, got: ${got//$'\n'/ | }"
+  pass "$desc"
+}
+
+expect_image "mirror.example:5000/ainsel-plugin-template@${DIGEST}" \
+  "global.imageRegistry repoints the bare default repository" \
+  --set global.imageRegistry=mirror.example:5000
+expect_image "registry.example/acme/other@${DIGEST}" \
+  "a repository naming a registry host is used verbatim" \
+  --set image.repository=registry.example/acme/other
+expect_image "localhost/dev@${DIGEST}" \
+  "a localhost repository is used verbatim" \
+  --set image.repository=localhost/dev
+expect_image "ghcr.io/ainsel-project/ainsel-plugin-template@${DIGEST}" \
+  "a repository that already starts with the registry is not prefixed twice" \
+  --set image.repository=ghcr.io/ainsel-project/ainsel-plugin-template
+expect_image "acme/plain@${DIGEST}" \
+  "an empty global.imageRegistry renders the repository as-is" \
+  --set global.imageRegistry= --set image.repository=acme/plain
+
 # --- (d) the chart lints -----------------------------------------------------
 
 if ! lint_out="$(helm lint "$CHART_DIR" --set "image.digest=${DIGEST}" 2>&1)"; then

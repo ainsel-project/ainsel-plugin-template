@@ -27,7 +27,7 @@ skill ids, and the prefix of your operator tool names).
 | UI package name | `ui/package.json` → `name` |
 | Greeting text and its test expectations | `internal/api/hello.go(_test.go)`, `internal/mcp/server.go(_test.go)`, `internal/server/server_test.go`, `ui/src/HelloPage.tsx`, `ui/src/HelloAgentPanel.tsx(.test.tsx)` |
 | README (rewrite it for your plugin) | `README.md` |
-| Image name (a different string — grep for it separately) | `chart/values.yaml` → `image.repository`, `Makefile` → `IMAGE ?=`, `.github/workflows/release.yml` → `IMAGE`, `.github/workflows/ci.yml` → the CI image tag |
+| Image name (a different string — grep for it separately) | `chart/values.yaml` → `global.imageRegistry` + `image.repository`, `Makefile` → `IMAGE ?=`, `.github/workflows/release.yml` → `IMAGE`, `.github/workflows/ci.yml` → the CI image tag |
 
 Then check nothing was missed:
 

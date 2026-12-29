@@ -1,7 +1,16 @@
 # Default values for the hello-world plugin chart.
 
+# global.imageRegistry is prefixed to image.repository, the same convention as
+# AInsel's own chart (its `ainsel.image` helper): a mirror, an air-gapped cluster
+# or a fork's registry is this one value. A repository whose first path segment
+# looks like a registry host (contains "." or ":", or is "localhost") is used
+# verbatim, so `--set image.repository=ghcr.io/<org>/<image>` keeps working, and
+# `imageRegistry: ""` renders the repository as-is.
+global:
+  imageRegistry: ghcr.io/ainsel-project
+
 image:
-  repository: ghcr.io/ainsel-project/ainsel-plugin-template
+  repository: ainsel-plugin-template
   # digest is required: AInsel's Plugin resource pins the image by digest, so a
   # signed release binds to exactly what runs. The chart refuses to render
   # without it (see chart/tests/render_test.sh).
