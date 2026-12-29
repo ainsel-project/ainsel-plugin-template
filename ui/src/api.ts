@@ -44,9 +44,11 @@ export interface HelloResponse {
   lastInvocation?: Invocation;
 }
 
-// HelloApi is the slice of the SDK's HttpClient this template uses: a GET on the
+// HelloApi is the slice of the SDK's client this template uses: a GET on the
 // plugin's own API, answered with the hello reply. The console builds the real
-// one; naming the slice here is what lets the hook be handed a fake.
+// one (a PluginApiClient: HttpClient plus the optional openWebSocket, see
+// docs/ui.md "Server push"); naming the slice here is what lets the hook be
+// handed a fake.
 export interface HelloApi {
   get(path: string, init?: { query?: Record<string, string> }): Promise<HelloResponse>;
 }

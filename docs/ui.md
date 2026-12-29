@@ -159,6 +159,51 @@ plain `fetch` against the mounted path works as well. What never works is a
 request to the plugin's own address: the browser has no route to it and the
 NetworkPolicy has no hole for it ([packaging.md](packaging.md)).
 
+### Server push: `api.openWebSocket`
+
+`api` is more than an `HttpClient`: the SDK types it as `PluginApiClient`, which
+adds an optional `openWebSocket(path, protocols?)`. It opens a WebSocket to the
+same plugin API surface, authenticated as the signed-in user:
+
+```tsx
+const { api } = usePluginContext();
+if (typeof api.openWebSocket === "function") {
+  const ws = api.openWebSocket("/events");
+  // → wss://<console>/api/v1/plugins/hello-world/api/events
+  ws.onmessage = (event) => refetch();
+} else {
+  // older console: fall back to polling
+}
+```
+
+Reach for it when a page would otherwise poll, such as a live board or a status
+that changes while someone watches. A `setInterval` against a JSON endpoint is
+what plugins wrote before this existed.
+
+- **It is optional.** A console older than AInsel v0.4.0 does not provide it,
+  so check `typeof api.openWebSocket === "function"` and keep a fallback.
+- **You never see the token.** Browsers cannot set an `Authorization` header on
+  a WebSocket, so the console hands the user's token to the hub inside a
+  reserved subprotocol, and the hub strips it before proxying. Your own
+  `protocols` must not start with `ainsel.bearer.`.
+- **The backend side is an ordinary upgrade behind the hub's proxy.** It arrives
+  with the same scoped credential and context headers as any other API call
+  ([backend.md](backend.md)). Two things differ from a plain HTTP route:
+  - The proxy rewrites `Host` to the plugin's address, so a WebSocket library's
+    default same-origin check (`Origin` host == `Host`) refuses the upgrade.
+    Accept it when the hub's authenticated headers (`X-Ainsel-Credential`,
+    `X-Ainsel-Context`, `X-Ainsel-Forwarded-Prefix`) are present, and keep the
+    strict check otherwise.
+  - The server's `ReadTimeout` / `WriteTimeout` (`cmd/plugin/main.go`) apply to
+    the hijacked connection too, so clear the deadlines after the upgrade or the
+    socket is cut at the first timeout.
+
+  The memory plugin's `internal/api/dreaming_ws.go` is a working example of
+  both.
+- **Push small invalidation frames, not data.** A "something changed" message
+  that makes the page refetch through `api.get` keeps the authorization
+  decision on one path, the one that already checks the caller.
+
 That is also why the page cannot be opened on its own: `make run` serves the
 bundle at `/ui/index.js` but has nothing at `/api/v1/plugins/<id>/api/…`, so
 standalone the fetch fails and the page renders its error state. Check the JSON
