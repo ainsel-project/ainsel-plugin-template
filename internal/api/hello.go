@@ -137,9 +137,11 @@ func missingCredential(w http.ResponseWriter) {
 }
 
 // hubMayNotSee reports whether an error from the hub means the caller simply
-// cannot see this rather than the hub failing to answer: 403 is a caller who may not
-// read that agent, 404 an agent that is not there. Both are the hub working, and
-// neither is a reason to fail the request.
+// cannot see this rather than the hub failing to answer. 404 is the hub's opaque
+// answer for an agent the caller may not read and for one that is not there (it does
+// not say which); 403 is a gate on the caller itself, such as a permission the plugin
+// was not approved for. All of them are the hub working, and none is a reason to fail
+// the request.
 func hubMayNotSee(err error) bool {
 	var status *hub.StatusError
 	if !errors.As(err, &status) {

@@ -179,12 +179,16 @@ Call the hub with it as a bearer token, on the hub's own address:
 - `hub.NewClient` returns no client for an empty address, and every caller
   skips the call instead of failing it.
 - `hub.Client.GetJSON` sends `Authorization: Bearer <credential>` and reports a
-  non-2xx as a `*hub.StatusError`, so "you may not see this" (403) stays
-  distinguishable from "the hub is not answering" (transport error, 5xx).
+  non-2xx as a `*hub.StatusError`, so "you may not see this" (an opaque 404
+  for a resource the caller may not read, 403 for a gate on the caller such as
+  an unapproved permission) stays distinguishable from "the hub is not
+  answering" (transport error, 5xx).
 
 `GET /api/hello` is the worked example: with an agent named and a credential to
-spend it asks the hub for that agent's last invocation. A 403 or 404 means the
-caller cannot see that agent — the field is left out and the greeting still
+spend it asks the hub for that agent's last invocation. A 404 means the caller
+cannot see that agent — the hub answers an agent it may not read exactly like one
+that does not exist (ainsel#390) — and a 403 that the plugin's credential may not
+ask at all. Either way the field is left out and the greeting still
 arrives, because the caller asked for a greeting and got one. Anything else
 means the hub did not answer, and the reply is a 502
 `{"error":"hub unavailable"}` rather than a greeting that quietly dropped

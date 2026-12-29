@@ -267,10 +267,10 @@ func TestLastInvocationEmpty(t *testing.T) {
 }
 
 // TestLastInvocationStatusError checks that the status the hub answers with
-// survives the trip, because what the caller does with a 403 (say nothing) and
-// with a 500 (say the hub is down) is not the same.
+// survives the trip, because what the caller does with a 404 for an agent it may not
+// read (say nothing) and with a 500 (say the hub is down) is not the same.
 func TestLastInvocationStatusError(t *testing.T) {
-	c, _ := hubStub(t, http.StatusForbidden, `{"error":"forbidden"}`)
+	c, _ := hubStub(t, http.StatusNotFound, `{"error":"not found"}`)
 
 	got, err := c.LastInvocation(context.Background(), "ainselp_token", "ops")
 	if got != nil {
@@ -280,8 +280,8 @@ func TestLastInvocationStatusError(t *testing.T) {
 	if !errors.As(err, &se) {
 		t.Fatalf("error = %v, want a *StatusError", err)
 	}
-	if se.Code != http.StatusForbidden {
-		t.Errorf("Code = %d, want %d", se.Code, http.StatusForbidden)
+	if se.Code != http.StatusNotFound {
+		t.Errorf("Code = %d, want %d", se.Code, http.StatusNotFound)
 	}
 }
 
