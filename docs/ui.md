@@ -112,7 +112,7 @@ document:
   The one exception is the console's layout classes (`stack`, `cluster`,
   `card-grid`, `text-muted`, `text-sm` and the rest of the list under "CSS" in
   AInsel's `docs/writing-a-plugin.md`): they are published for plugin pages, so
-  emit them unprefixed. They exist only in a console build that includes them
+  emit them unprefixed. They ship with AInsel v0.4.0 and later
   (ainsel-project/ainsel#398, #399); on an older console the page renders
   unstyled.
 - **Take colour, spacing and radius from the console's CSS custom properties** —
